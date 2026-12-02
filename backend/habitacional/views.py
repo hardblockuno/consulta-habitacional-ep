@@ -855,8 +855,21 @@ class LogoutAPIView(APIView):
 
 class UsuariosGestionViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAdminOrDev]
+    pagination_class = None
     queryset = PerfilUsuario.objects.select_related("usuario").all().order_by("-creado_en")
     serializer_class = PerfilUsuarioSerializer
+
+    def list(self, request, *args, **kwargs):
+        # Asegurar que ningún User de Django quede oculto sin PerfilUsuario
+        for u in User.objects.filter(perfil__isnull=True):
+            PerfilUsuario.objects.get_or_create(
+                usuario=u,
+                defaults={
+                    "rol": PerfilUsuario.ROL_ADMIN if u.is_superuser else PerfilUsuario.ROL_SOCIAL,
+                    "nombre_completo": u.get_full_name() or u.username,
+                },
+            )
+        return super().list(request, *args, **kwargs)
 
     def update(self, request, *args, **kwargs):
         perfil = self.get_object()
