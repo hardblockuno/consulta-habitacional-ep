@@ -134,7 +134,16 @@ export default function AdminSoporte() {
       });
       cargarDatos();
     } catch (err) {
-      alert("Error al crear usuario. Verifica que el correo institucional sea válido y no esté registrado.");
+      const data = err.response?.data;
+      let msg = "No fue posible crear el usuario.";
+      if (data?.detail) {
+        msg = data.detail;
+      } else if (data && typeof data === "object") {
+        const firstKey = Object.keys(data)[0];
+        const val = data[firstKey];
+        msg = Array.isArray(val) ? `${firstKey}: ${val[0]}` : String(val);
+      }
+      alert(msg);
     }
   }
 
@@ -477,14 +486,14 @@ export default function AdminSoporte() {
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Correo electrónico institucional
+                  Correo electrónico
                 </label>
                 <input
                   type="email"
                   required
                   value={nuevoUser.email}
                   onChange={(e) => setNuevoUser({ ...nuevoUser, email: e.target.value })}
-                  placeholder="correo@plansocial.cl"
+                  placeholder="usuario@correo.com"
                   className="h-9 w-full rounded-md border border-slate-200 px-2.5 text-xs text-slate-900 focus:border-slate-400 focus:outline-none"
                 />
               </div>
@@ -496,6 +505,8 @@ export default function AdminSoporte() {
                   <input
                     type="password"
                     required
+                    minLength={6}
+                    placeholder="Mínimo 6 caracteres"
                     value={nuevoUser.password}
                     onChange={(e) => setNuevoUser({ ...nuevoUser, password: e.target.value })}
                     className="h-9 w-full rounded-md border border-slate-200 px-2.5 text-xs text-slate-900 focus:border-slate-400 focus:outline-none"
