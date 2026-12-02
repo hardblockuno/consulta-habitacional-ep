@@ -8,6 +8,7 @@ import {
   Server,
   Shield,
   ShieldAlert,
+  Trash2,
   UserCheck,
   UserPlus,
   Users,
@@ -134,6 +135,23 @@ export default function AdminSoporte() {
       cargarDatos();
     } catch (err) {
       alert("Error al crear usuario. Verifica que el correo institucional sea válido y no esté registrado.");
+    }
+  }
+
+  async function handleEliminarUsuario(u) {
+    const etiqueta = u.nombre_completo || u.username;
+    if (!window.confirm(`¿Eliminar definitivamente al usuario "${etiqueta}" (${u.email || u.username})? Esta acción no se puede deshacer.`)) {
+      return;
+    }
+    setGuardandoUsuarioId(u.id);
+    try {
+      await api.delete(`/auth/usuarios/${u.id}/`);
+      setUsuarios((prev) => prev.filter((item) => item.id !== u.id));
+      mostrarFeedback("Usuario eliminado correctamente.");
+    } catch (err) {
+      alert(err.response?.data?.detail || "No fue posible eliminar el usuario.");
+    } finally {
+      setGuardandoUsuarioId(null);
     }
   }
 
@@ -325,7 +343,7 @@ export default function AdminSoporte() {
                       </span>
                     </button>
                   </td>
-                  <td className="px-4 py-2.5 text-right">
+                  <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-1.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -337,6 +355,18 @@ export default function AdminSoporte() {
                       <KeyRound size={12} />
                       Contraseña
                     </button>
+                    {u.rol !== "admin" && !u.es_admin && (
+                      <button
+                        type="button"
+                        disabled={guardandoUsuarioId === u.id}
+                        onClick={() => handleEliminarUsuario(u)}
+                        title="Eliminar usuario"
+                        className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-50 transition shadow-2xs"
+                      >
+                        <Trash2 size={12} />
+                        Eliminar
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

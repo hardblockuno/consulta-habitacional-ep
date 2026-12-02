@@ -889,6 +889,22 @@ class UsuariosGestionViewSet(viewsets.ModelViewSet):
         perfil.save()
         return Response(PerfilUsuarioSerializer(perfil).data)
 
+    def destroy(self, request, *args, **kwargs):
+        perfil = self.get_object()
+        if perfil.usuario_id == request.user.id:
+            return Response(
+                {"detail": "No puedes eliminar tu propia cuenta."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if perfil.rol == PerfilUsuario.ROL_ADMIN or perfil.usuario.is_superuser:
+            return Response(
+                {"detail": "No se puede eliminar la cuenta del Administrador."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        Token.objects.filter(user=perfil.usuario).delete()
+        perfil.usuario.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     @action(detail=True, methods=["post"])
     def reset_password(self, request, pk=None):
         perfil = self.get_object()

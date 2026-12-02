@@ -563,6 +563,46 @@ class RolesYAutenticacionTests(TestCase):
         self.assertEqual(resp.status_code, 400)
         self.assertIn("rol", resp.data)
 
+    def test_eliminar_usuario_por_admin(self):
+        admin_header = self._admin_auth_header()
+        reg_resp = self.client.post(
+            "/api/auth/registro/",
+            {
+                "email": "temporal@plansocial.cl",
+                "password": "Password123!",
+                "nombre_completo": "Usuario Temporal",
+                "rol": "social",
+            },
+            **admin_header,
+            content_type="application/json",
+        )
+        self.assertEqual(reg_resp.status_code, 201)
+        perfil_id = reg_resp.data["usuario"]["id"]
+        user_token = reg_resp.data["token"]
+
+        # Un usuario normal no puede eliminar
+        resp_forbidden = self.client.delete(
+            f"/api/auth/usuarios/{perfil_id}/",
+            HTTP_AUTHORIZATION=f"Token {user_token}",
+        )
+        self.assertEqual(resp_forbidden.status_code, 403)
+
+        # El administrador sí puede eliminar al usuario
+        resp_del = self.client.delete(
+            f"/api/auth/usuarios/{perfil_id}/",
+            **admin_header,
+        )
+        self.assertEqual(resp_del.status_code, 204)
+        self.assertFalse(User.objects.filter(email="temporal@plansocial.cl").exists())
+
+        # El administrador no puede eliminarse a sí mismo
+        admin_perfil_id = User.objects.get(username="admin.soporte").perfil.id
+        resp_self = self.client.delete(
+            f"/api/auth/usuarios/{admin_perfil_id}/",
+            **admin_header,
+        )
+        self.assertEqual(resp_self.status_code, 400)
+
     def test_envio_y_gestion_sugerencia_feedback(self):
         # Crear usuario normal por el admin
         reg_resp = self.client.post(
