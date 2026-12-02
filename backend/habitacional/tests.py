@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pandas as pd
+from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
 
@@ -445,7 +446,52 @@ class ImportadorExcelTests(TestCase):
 
 
 class RolesYAutenticacionTests(TestCase):
-    def test_registro_usuario_con_rol(self):
+    def _admin_auth_header(self):
+        admin_user, _ = User.objects.get_or_create(
+            username="admin.soporte",
+            defaults={"email": "admin@plansocial.cl", "is_superuser": True, "is_staff": True},
+        )
+        admin_user.set_password("AdminPass123!")
+        admin_user.save()
+        from rest_framework.authtoken.models import Token
+        token, _ = Token.objects.get_or_create(user=admin_user)
+        return {"HTTP_AUTHORIZATION": f"Token {token.key}"}
+
+    def test_bloqueo_registro_publico_sin_admin(self):
+        resp_anon = self.client.post(
+            "/api/auth/registro/",
+            {
+                "email": "intruso@plansocial.cl",
+                "password": "Password123!",
+                "nombre_completo": "Usuario Anónimo",
+                "rol": "coordinador",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(resp_anon.status_code, 401)
+
+        # Un usuario normal autenticado tampoco puede registrar otros usuarios
+        normal_user = User.objects.create_user(
+            username="normal@plansocial.cl",
+            email="normal@plansocial.cl",
+            password="Password123!",
+        )
+        from rest_framework.authtoken.models import Token
+        normal_token, _ = Token.objects.get_or_create(user=normal_user)
+        resp_normal = self.client.post(
+            "/api/auth/registro/",
+            {
+                "email": "otro@plansocial.cl",
+                "password": "Password123!",
+                "nombre_completo": "Otro Usuario",
+                "rol": "social",
+            },
+            HTTP_AUTHORIZATION=f"Token {normal_token.key}",
+            content_type="application/json",
+        )
+        self.assertEqual(resp_normal.status_code, 403)
+
+    def test_registro_usuario_con_rol_por_admin(self):
         resp = self.client.post(
             "/api/auth/registro/",
             {
@@ -456,6 +502,7 @@ class RolesYAutenticacionTests(TestCase):
                 "rol": "tecnico",
                 "cargo": "Arquitecto Inspector",
             },
+            **self._admin_auth_header(),
             content_type="application/json",
         )
         self.assertEqual(resp.status_code, 201)
@@ -473,6 +520,7 @@ class RolesYAutenticacionTests(TestCase):
                 "nombre_completo": "María González",
                 "rol": "social",
             },
+            **self._admin_auth_header(),
             content_type="application/json",
         )
 
@@ -509,13 +557,14 @@ class RolesYAutenticacionTests(TestCase):
                 "nombre_completo": "Intruso Admin",
                 "rol": "admin",
             },
+            **self._admin_auth_header(),
             content_type="application/json",
         )
         self.assertEqual(resp.status_code, 400)
         self.assertIn("rol", resp.data)
 
     def test_envio_y_gestion_sugerencia_feedback(self):
-        # Crear usuario normal
+        # Crear usuario normal por el admin
         reg_resp = self.client.post(
             "/api/auth/registro/",
             {
@@ -524,6 +573,7 @@ class RolesYAutenticacionTests(TestCase):
                 "nombre_completo": "Profesional Demanda",
                 "rol": "social",
             },
+            **self._admin_auth_header(),
             content_type="application/json",
         )
         token = reg_resp.data["token"]
@@ -546,7 +596,7 @@ class RolesYAutenticacionTests(TestCase):
         self.assertEqual(sug_resp.data["nombre_autor"], "Profesional Demanda")
 
     def test_comite_list_y_eliminacion_en_cascada(self):
-        # Crear usuario para autenticación
+        # Crear usuario para autenticación por el admin
         reg_resp = self.client.post(
             "/api/auth/registro/",
             {
@@ -555,6 +605,7 @@ class RolesYAutenticacionTests(TestCase):
                 "nombre_completo": "Coordinador Comités",
                 "rol": "coordinador",
             },
+            **self._admin_auth_header(),
             content_type="application/json",
         )
         token = reg_resp.data["token"]

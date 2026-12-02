@@ -58,17 +58,6 @@ export function AuthProvider({ children }) {
     return usuario;
   }
 
-  async function registro(datos) {
-    const res = await api.post("/auth/registro/", datos);
-    const { token: nuevoToken, usuario } = res.data;
-    localStorage.setItem(TOKEN_KEY, nuevoToken);
-    localStorage.setItem(USER_KEY, JSON.stringify(usuario));
-    api.defaults.headers.common["Authorization"] = `Token ${nuevoToken}`;
-    setToken(nuevoToken);
-    setUser(usuario);
-    return usuario;
-  }
-
   function logout() {
     if (token) {
       api.post("/auth/logout/").catch(() => {});
@@ -88,7 +77,6 @@ export function AuthProvider({ children }) {
         loading,
         isAuthenticated: Boolean(user && token),
         login,
-        registro,
         logout,
       }}
     >

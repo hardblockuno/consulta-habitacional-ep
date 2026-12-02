@@ -7,7 +7,6 @@ import { useAuth } from "./context/AuthContext.jsx";
 
 // Carga perezosa (Code Splitting) por ruta
 const Login = lazy(() => import("./pages/Login.jsx"));
-const Registro = lazy(() => import("./pages/Registro.jsx"));
 const PortalPostventaPublico = lazy(() => import("./pages/PortalPostventaPublico.jsx"));
 const AdminSoporte = lazy(() => import("./pages/AdminSoporte.jsx"));
 const Alertas = lazy(() => import("./pages/Alertas.jsx"));
@@ -42,7 +41,6 @@ export default function App() {
       <Routes>
         {/* 1. RUTAS PÚBLICAS */}
         <Route path="/login" element={<Login />} />
-        <Route path="/registro" element={<Registro />} />
         <Route path="/postventa/solicitud" element={<PortalPostventaPublico />} />
 
         {/* 2. PLATAFORMA INTERNA SIGEP: Protegida con autenticación */}

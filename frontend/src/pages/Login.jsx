@@ -111,10 +111,10 @@ export default function Login() {
           </form>
 
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
-            <Link to="/registro" className="text-slate-600 hover:text-slate-900 hover:underline">
-              Crear cuenta de equipo
-            </Link>
-            <Link to="/postventa/solicitud" className="text-slate-400 hover:text-slate-600 hover:underline">
+            <span className="text-slate-400">
+              Cuentas gestionadas por administración
+            </span>
+            <Link to="/postventa/solicitud" className="text-slate-500 hover:text-slate-800 hover:underline">
               Portal postventa
             </Link>
           </div>

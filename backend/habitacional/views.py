@@ -750,8 +750,18 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
         })
 
 
+class IsAdminOrDev(permissions.BasePermission):
+    def has_permission(self, request, view):
+        if not (request.user and request.user.is_authenticated):
+            return False
+        if request.user.is_superuser:
+            return True
+        perfil = getattr(request.user, "perfil", None)
+        return bool(perfil and perfil.rol == PerfilUsuario.ROL_ADMIN)
+
+
 class RegistroAPIView(APIView):
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsAdminOrDev]
 
     def post(self, request):
         serializer = UsuarioRegistroSerializer(data=request.data)
@@ -841,16 +851,6 @@ class LogoutAPIView(APIView):
     def post(self, request):
         Token.objects.filter(user=request.user).delete()
         return Response({"detail": "Sesión cerrada correctamente."})
-
-
-class IsAdminOrDev(permissions.BasePermission):
-    def has_permission(self, request, view):
-        if not (request.user and request.user.is_authenticated):
-            return False
-        if request.user.is_superuser:
-            return True
-        perfil = getattr(request.user, "perfil", None)
-        return bool(perfil and perfil.rol == PerfilUsuario.ROL_ADMIN)
 
 
 class UsuariosGestionViewSet(viewsets.ModelViewSet):
