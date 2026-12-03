@@ -374,6 +374,11 @@ class TicketPostventa(TimeStampedModel):
     tecnico_responsable = models.CharField(max_length=150, blank=True)
     fecha_resolucion = models.DateTimeField(null=True, blank=True)
 
+    despachado_constructora = models.BooleanField(default=False, db_index=True)
+    fecha_despacho_constructora = models.DateTimeField(null=True, blank=True)
+    despachado_por = models.CharField(max_length=150, blank=True)
+    correo_constructora_destino = models.EmailField(max_length=254, blank=True)
+
     class Meta:
         ordering = ["-creado_en"]
         indexes = [
@@ -385,11 +390,26 @@ class TicketPostventa(TimeStampedModel):
     def __str__(self):
         return f"{self.codigo} - {self.nombre} ({self.get_estado_display()})"
 
+    @classmethod
+    def generar_siguiente_codigo(cls, year=None):
+        year = year or timezone.localdate().year
+        prefijo = f"PV-{year}-"
+        ultimo_codigo = (
+            cls.objects.filter(codigo__startswith=prefijo)
+            .order_by("-codigo")
+            .values_list("codigo", flat=True)
+            .first()
+        )
+        siguiente = 1
+        if ultimo_codigo:
+            parte_num = ultimo_codigo.replace(prefijo, "", 1).split("-")[0]
+            if parte_num.isdigit():
+                siguiente = int(parte_num) + 1
+        return f"{prefijo}{siguiente:04d}"
+
     def save(self, *args, **kwargs):
         if not self.codigo:
-            year = timezone.localdate().year
-            count = TicketPostventa.objects.filter(creado_en__year=year).count() + 1
-            self.codigo = f"PV-{year}-{count:04d}"
+            self.codigo = self.generar_siguiente_codigo()
         if self.estado == self.ESTADO_RESUELTA and not self.fecha_resolucion:
             self.fecha_resolucion = timezone.now()
         elif self.estado != self.ESTADO_RESUELTA:

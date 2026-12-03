@@ -267,3 +267,86 @@ class TicketPostventaAPITests(TestCase):
         _adjuntar_foto_correo(msg, RemoteFieldFileStub(), "Foto_1_Bano.jpg", "test remoto")
         self.assertEqual(len(msg.attachments), 1)
         self.assertEqual(msg.attachments[0][0], "Foto_1_Bano.jpg")
+
+    def test_visto_bueno_y_despacho_manual_constructora(self):
+        from unittest.mock import patch
+        from django.contrib.auth.models import User
+        from django.core import mail
+        from rest_framework.authtoken.models import Token
+        from habitacional.services.postventa_mailer import _enviar_comprobante_beneficiario
+
+        # 1. Beneficiario ingresa ticket: solo encola comprobante al cliente, NO despacha a constructora
+        with patch("habitacional.services.postventa_mailer.despachar_comprobante_beneficiario_async") as mock_comp:
+            with self.captureOnCommitCallbacks(execute=True):
+                mail.outbox = []
+                resp = self.client.post(
+                    "/api/postventa/tickets/",
+                    {
+                        "rut": "17.222.333-4",
+                        "nombre": "Rosa Contreras",
+                        "telefono": "+56977778888",
+                        "email": "rosa@correo.cl",
+                        "vivienda_direccion": "Casa 12, Comité Nuevo Amanecer",
+                        "recinto": "Cocina",
+                        "descripcion": "Llave de lavaplatos con fuga",
+                    },
+                    format="json",
+                )
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+        self.assertFalse(resp.data["despachado_constructora"])
+        self.assertEqual(len(mail.outbox), 0)  # Ningún correo automático a constructora
+        ticket_id = resp.data["id"]
+        mock_comp.assert_called_once_with(ticket_id)
+
+        # Comprobante al beneficiario funciona por separado
+        _enviar_comprobante_beneficiario(TicketPostventa.objects.get(id=ticket_id))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["rosa@correo.cl"])
+
+        # 2. Usuario anónimo no puede despachar a constructora
+        resp_anon = self.client.post(f"/api/postventa/tickets/{ticket_id}/despachar_constructora/", {}, format="json")
+        self.assertEqual(resp_anon.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # 3. Profesional autenticado da visto bueno y despacha a constructora
+        prof = User.objects.create_user(username="jasmin@ep.cl", email="jasmin@ep.cl", password="Password123!")
+        prof.perfil.nombre_completo = "Jazmín Soto"
+        prof.perfil.rol = "tecnico"
+        prof.perfil.save()
+        token, _ = Token.objects.get_or_create(user=prof)
+
+        mail.outbox = []
+        resp_despacho = self.client.post(
+            f"/api/postventa/tickets/{ticket_id}/despachar_constructora/",
+            {
+                "destinatario": "constructora.real@empresa.cl",
+                "comentario_ep": "Validado en revisión técnica EP.",
+            },
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+            format="json",
+        )
+        self.assertEqual(resp_despacho.status_code, status.HTTP_200_OK)
+        self.assertTrue(resp_despacho.data["despachado_constructora"])
+        self.assertEqual(resp_despacho.data["estado"], "en_gestion")
+        self.assertEqual(resp_despacho.data["despachado_por"], "Jazmín Soto")
+        self.assertEqual(resp_despacho.data["correo_constructora_destino"], "constructora.real@empresa.cl")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["constructora.real@empresa.cl"])
+        self.assertIn("Validado en revisión técnica EP.", mail.outbox[0].body)
+
+        # 4. Evitar reenvío accidental sin forzar=True
+        resp_dup = self.client.post(
+            f"/api/postventa/tickets/{ticket_id}/despachar_constructora/",
+            {},
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+            format="json",
+        )
+        self.assertEqual(resp_dup.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_generacion_codigo_unico_sin_colisiones_tras_eliminar(self):
+        t1 = TicketPostventa.objects.create(rut="1-9", nombre="A", descripcion="Falla A")
+        t2 = TicketPostventa.objects.create(rut="2-7", nombre="B", descripcion="Falla B")
+        self.assertNotEqual(t1.codigo, t2.codigo)
+        # Borrar el primero haría colisionar count()+1; el nuevo algoritmo debe generar el siguiente correlativo sin chocar
+        t1.delete()
+        t3 = TicketPostventa.objects.create(rut="3-5", nombre="C", descripcion="Falla C")
+        self.assertNotEqual(t3.codigo, t2.codigo)

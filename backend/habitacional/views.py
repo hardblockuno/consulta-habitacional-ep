@@ -9,6 +9,7 @@ from django.utils import timezone
 from rest_framework import mixins, parsers, permissions, status, viewsets
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -555,21 +556,33 @@ def count_personas_con_hijos_revision(personas):
 
 
 
+class PostventaPagination(PageNumberPagination):
+    page_size = 24
+    page_size_query_param = "page_size"
+    max_page_size = 300
+
+
 class TicketPostventaViewSet(viewsets.ModelViewSet):
     queryset = TicketPostventa.objects.all().prefetch_related("items")
     serializer_class = TicketPostventaSerializer
+    pagination_class = PostventaPagination
     parser_classes = [parsers.MultiPartParser, parsers.FormParser, parsers.JSONParser]
 
     def get_queryset(self):
         queryset = super().get_queryset().prefetch_related("items")
         estado = self.request.query_params.get("estado", "").strip()
         urgencia = self.request.query_params.get("urgencia", "").strip()
+        despachado = self.request.query_params.get("despachado", "").strip().lower()
         q = self.request.query_params.get("q", "").strip()
 
         if estado:
             queryset = queryset.filter(estado=estado)
         if urgencia:
             queryset = queryset.filter(urgencia=urgencia)
+        if despachado in {"1", "true", "si"}:
+            queryset = queryset.filter(despachado_constructora=True)
+        elif despachado in {"0", "false", "no"}:
+            queryset = queryset.filter(despachado_constructora=False)
         if q:
             queryset = queryset.filter(
                 Q(codigo__icontains=q)
@@ -587,7 +600,9 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def create(self, request, *args, **kwargs):
         import json
+        import uuid
         from django.core.files.base import ContentFile
+        from django.db import IntegrityError
         from .services.image_optimizer import optimizar_imagen_postventa
 
         if hasattr(request.data, "dict"):
@@ -646,7 +661,24 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
 
         serializer = self.get_serializer(data=data)
         serializer.is_valid(raise_exception=True)
-        ticket = serializer.save()
+
+        # Guardar con reintento ante eventuales envíos simultáneos que colisionen en el código único
+        ticket = None
+        for intento in range(5):
+            codigo_candidato = TicketPostventa.generar_siguiente_codigo()
+            if intento == 4:
+                codigo_candidato = f"{codigo_candidato}-{uuid.uuid4().hex[:4].upper()}"
+            try:
+                with transaction.atomic():
+                    if "foto" in serializer.validated_data and fotos_optimizadas:
+                        foto_principal = fotos_optimizadas.get("item_foto_0") or fotos_optimizadas.get("foto")
+                        if foto_principal:
+                            serializer.validated_data["foto"] = clonar_para_campo(foto_principal)
+                    ticket = serializer.save(codigo=codigo_candidato)
+                break
+            except IntegrityError:
+                if intento == 4:
+                    raise
 
         # Crear registros ItemTicketPostventa para cada recinto
         if parsed_items:
@@ -669,13 +701,13 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
                     foto=clonar_para_campo(fotos_optimizadas.get("foto")) or ticket.foto,
                 )
 
-        # Despachar notificación automática por correo a la constructora (y acuse al beneficiario)
-        # Se ejecuta mediante on_commit para asegurar que la transacción en base de datos esté cerrada
+        # Al crear el ticket ciudadano solo se envía comprobante al beneficiario (si dejó correo).
+        # El despacho oficial a la constructora queda sujeto al visto bueno del equipo profesional.
         try:
-            from .services.postventa_mailer import despachar_correo_postventa_async
-            transaction.on_commit(lambda: despachar_correo_postventa_async(ticket.id))
+            from .services.postventa_mailer import despachar_comprobante_beneficiario_async
+            transaction.on_commit(lambda: despachar_comprobante_beneficiario_async(ticket.id))
         except Exception as mail_err:
-            logger.warning(f"No fue posible encolar despacho de correo para ticket {ticket.codigo}: {mail_err}")
+            logger.warning(f"No fue posible encolar comprobante para ticket {ticket.codigo}: {mail_err}")
 
         # Retornar la representación fresca con prefetch de items
         ticket_refrescado = TicketPostventa.objects.prefetch_related("items").get(id=ticket.id)
@@ -749,6 +781,44 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(ticket)
         return Response(serializer.data)
 
+    @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
+    def despachar_constructora(self, request, pk=None):
+        from .services.postventa_mailer import enviar_ticket_a_constructora
+
+        ticket = TicketPostventa.objects.prefetch_related("items").get(pk=self.get_object().pk)
+        forzar = bool(request.data.get("forzar", False))
+        if ticket.despachado_constructora and not forzar:
+            return Response(
+                {"detail": "Este ticket ya fue despachado a la constructora. Confirma el reenvío si deseas enviarlo nuevamente."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        destinatario = str(request.data.get("destinatario") or "").strip()
+        comentario_ep = str(request.data.get("comentario_ep") or "").strip()
+        perfil = getattr(request.user, "perfil", None)
+        profesional = (
+            (perfil.nombre_completo if perfil else "")
+            or request.user.get_full_name()
+            or request.user.username
+        )
+
+        try:
+            enviar_ticket_a_constructora(
+                ticket,
+                destinatario=destinatario or None,
+                comentario_ep=comentario_ep,
+                profesional=profesional,
+            )
+        except Exception as exc:
+            logger.exception("Error despachando ticket %s a constructora: %s", ticket.codigo, exc)
+            return Response(
+                {"detail": f"No se pudo enviar el correo a la constructora: {exc}"},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        ticket_actualizado = TicketPostventa.objects.prefetch_related("items").get(pk=ticket.pk)
+        return Response(self.get_serializer(ticket_actualizado).data)
+
     @action(detail=False, methods=["get"])
     def resumen(self, request):
         total = TicketPostventa.objects.count()
@@ -756,6 +826,8 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
         en_gestion = TicketPostventa.objects.filter(estado=TicketPostventa.ESTADO_EN_GESTION).count()
         resueltas = TicketPostventa.objects.filter(estado=TicketPostventa.ESTADO_RESUELTA).count()
         urgentes = TicketPostventa.objects.filter(urgencia=TicketPostventa.URGENCIA_URGENTE).count()
+        pendientes_despacho = TicketPostventa.objects.filter(despachado_constructora=False).count()
+        despachados = TicketPostventa.objects.filter(despachado_constructora=True).count()
 
         return Response({
             "total": total,
@@ -763,6 +835,8 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
             "en_gestion": en_gestion,
             "resueltas": resueltas,
             "urgentes": urgentes,
+            "pendientes_despacho": pendientes_despacho,
+            "despachados": despachados,
         })
 
 

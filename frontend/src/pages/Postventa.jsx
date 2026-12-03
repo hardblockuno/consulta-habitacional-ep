@@ -9,10 +9,12 @@ import {
   FileText,
   Filter,
   Home,
+  Mail,
   MessageCircle,
   Phone,
   RefreshCw,
   Search,
+  Send,
   Wrench,
   X,
 } from "lucide-react";
@@ -68,19 +70,32 @@ export default function Postventa() {
 
 function BandejaEP() {
   const [tickets, setTickets] = useState([]);
-  const [metricas, setMetricas] = useState({ total: 0, recibidas: 0, en_gestion: 0, resueltas: 0, urgentes: 0 });
+  const [totalTickets, setTotalTickets] = useState(0);
+  const [pagina, setPagina] = useState(1);
+  const [totalPaginas, setTotalPaginas] = useState(1);
+  const [metricas, setMetricas] = useState({
+    total: 0,
+    recibidas: 0,
+    en_gestion: 0,
+    resueltas: 0,
+    urgentes: 0,
+    pendientes_despacho: 0,
+    despachados: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [filtroEstado, setFiltroEstado] = useState("");
   const [filtroUrgencia, setFiltroUrgencia] = useState("");
+  const [filtroDespacho, setFiltroDespacho] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [ticketSeleccionado, setTicketSeleccionado] = useState(null);
 
-  const cargarDatos = async () => {
+  const cargarDatos = async (paginaObjetivo = pagina) => {
     setLoading(true);
     try {
-      const params = {};
+      const params = { page: paginaObjetivo, page_size: 24 };
       if (filtroEstado) params.estado = filtroEstado;
       if (filtroUrgencia) params.urgencia = filtroUrgencia;
+      if (filtroDespacho !== "") params.despachado = filtroDespacho;
       if (busqueda.trim()) params.q = busqueda.trim();
 
       const [resTickets, resMetricas] = await Promise.all([
@@ -88,7 +103,11 @@ function BandejaEP() {
         api.get("/postventa/tickets/resumen/"),
       ]);
 
-      setTickets(listFromResponse(resTickets.data));
+      const lista = listFromResponse(resTickets.data);
+      const count = typeof resTickets.data?.count === "number" ? resTickets.data.count : lista.length;
+      setTickets(lista);
+      setTotalTickets(count);
+      setTotalPaginas(Math.max(1, Math.ceil(count / 24)));
       setMetricas(resMetricas.data || {});
     } catch (err) {
       console.error("Error cargando tickets de postventa:", err);
@@ -98,12 +117,20 @@ function BandejaEP() {
   };
 
   useEffect(() => {
-    cargarDatos();
-  }, [filtroEstado, filtroUrgencia]);
+    setPagina(1);
+    cargarDatos(1);
+  }, [filtroEstado, filtroUrgencia, filtroDespacho]);
 
   const handleBuscar = (e) => {
     e.preventDefault();
-    cargarDatos();
+    setPagina(1);
+    cargarDatos(1);
+  };
+
+  const cambiarPagina = (nuevaPagina) => {
+    if (nuevaPagina < 1 || nuevaPagina > totalPaginas) return;
+    setPagina(nuevaPagina);
+    cargarDatos(nuevaPagina);
   };
 
   return (
@@ -164,7 +191,17 @@ function BandejaEP() {
           />
         </form>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={filtroDespacho}
+            onChange={(e) => setFiltroDespacho(e.target.value)}
+            className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-slate-800 focus:outline-hidden"
+          >
+            <option value="">Todos los envíos ({metricas.total || 0})</option>
+            <option value="0">Por aprobar y despachar ({metricas.pendientes_despacho ?? 0})</option>
+            <option value="1">Ya despachados ({metricas.despachados ?? 0})</option>
+          </select>
+
           <select
             value={filtroEstado}
             onChange={(e) => setFiltroEstado(e.target.value)}
@@ -188,7 +225,7 @@ function BandejaEP() {
 
           <button
             type="button"
-            onClick={cargarDatos}
+            onClick={() => cargarDatos(pagina)}
             title="Recargar listado"
             className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-800 transition-colors"
           >
@@ -272,13 +309,54 @@ function BandejaEP() {
               </div>
 
               <div className="mt-3.5 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-                <span className="font-mono">{formatearFecha(t.creado_en)}</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono">{formatearFecha(t.creado_en)}</span>
+                  {t.despachado_constructora ? (
+                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 border border-emerald-200">
+                      Despachado
+                    </span>
+                  ) : (
+                    <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 border border-amber-200">
+                      Por aprobar
+                    </span>
+                  )}
+                </div>
                 <span className="text-slate-700 font-medium hover:text-slate-950">
                   Gestionar →
                 </span>
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Paginación para volumen alto (200+ tickets) */}
+      {!loading && totalTickets > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-4 py-2.5 text-xs text-slate-600 shadow-2xs">
+          <span>
+            Mostrando <strong>{tickets.length}</strong> de <strong>{totalTickets}</strong> solicitud(es)
+            {totalPaginas > 1 ? ` · Página ${pagina} de ${totalPaginas}` : ""}
+          </span>
+          {totalPaginas > 1 && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={pagina <= 1}
+                onClick={() => cambiarPagina(pagina - 1)}
+                className="rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition"
+              >
+                ← Anterior
+              </button>
+              <button
+                type="button"
+                disabled={pagina >= totalPaginas}
+                onClick={() => cambiarPagina(pagina + 1)}
+                className="rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition"
+              >
+                Siguiente →
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -306,7 +384,39 @@ function ModalGestionTicket({ ticket, onClose, onGuardado }) {
   const [respuesta, setRespuesta] = useState(ticket.respuesta_tecnica || "");
   const [tecnico, setTecnico] = useState(ticket.tecnico_responsable || "");
   const [guardando, setGuardando] = useState(false);
+  const [despachando, setDespachando] = useState(false);
+  const [correoConstructora, setCorreoConstructora] = useState(
+    ticket.correo_constructora_destino || ""
+  );
+  const [comentarioDespacho, setComentarioDespacho] = useState("");
   const [mensajeExito, setMensajeExito] = useState("");
+  const [errorDespacho, setErrorDespacho] = useState("");
+
+  const handleDespacharConstructora = async (forzar = false) => {
+    setDespachando(true);
+    setErrorDespacho("");
+    setMensajeExito("");
+    try {
+      const res = await api.post(`/postventa/tickets/${ticket.id}/despachar_constructora/`, {
+        destinatario: correoConstructora.trim(),
+        comentario_ep: comentarioDespacho.trim(),
+        forzar,
+      });
+      setEstado(res.data.estado);
+      setMensajeExito(
+        `Visto bueno registrado y enviado por correo a ${res.data.correo_constructora_destino || "la constructora"}.`
+      );
+      if (onGuardado) onGuardado(res.data);
+    } catch (err) {
+      console.error("Error despachando ticket:", err);
+      setErrorDespacho(
+        err.response?.data?.detail ||
+          "No fue posible enviar el correo a la constructora. Verifica la configuración de correo."
+      );
+    } finally {
+      setDespachando(false);
+    }
+  };
 
   const handleGuardar = async (e) => {
     e.preventDefault();
@@ -482,6 +592,96 @@ function ModalGestionTicket({ ticket, onClose, onGuardado }) {
             )}
           </>
         )}
+
+        {/* Visto Bueno Profesional y Despacho por Correo a Constructora */}
+        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Mail size={14} className="text-slate-700" />
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-700">
+                Visto Bueno y Despacho a Constructora
+              </p>
+            </div>
+            {ticket.despachado_constructora ? (
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                Despachado
+              </span>
+            ) : (
+              <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                Pendiente de aprobación
+              </span>
+            )}
+          </div>
+
+          {ticket.despachado_constructora && (
+            <p className="text-[11px] text-emerald-800 bg-emerald-50/70 border border-emerald-200/70 rounded px-2.5 py-1.5">
+              Enviado el <strong>{formatearFecha(ticket.fecha_despacho_constructora)}</strong> a{" "}
+              <span className="font-mono">{ticket.correo_constructora_destino || "constructora"}</span>
+              {ticket.despachado_por ? ` por ${ticket.despachado_por}` : ""}.
+            </p>
+          )}
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div>
+              <label className="block text-[10px] font-medium text-slate-600">
+                Correo Constructora (opcional, usa predeterminado si se deja vacío)
+              </label>
+              <input
+                type="email"
+                placeholder="Predeterminado del sistema"
+                value={correoConstructora}
+                onChange={(e) => setCorreoConstructora(e.target.value)}
+                className="mt-1 w-full rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-slate-800 focus:outline-hidden"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-medium text-slate-600">
+                Nota de Visto Bueno EP (opcional)
+              </label>
+              <input
+                type="text"
+                placeholder="Ej: Aprobado para reparación en garantía"
+                value={comentarioDespacho}
+                onChange={(e) => setComentarioDespacho(e.target.value)}
+                className="mt-1 w-full rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-slate-800 focus:outline-hidden"
+              />
+            </div>
+          </div>
+
+          {errorDespacho && (
+            <div className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700">
+              {errorDespacho}
+            </div>
+          )}
+
+          <div className="flex justify-end">
+            {!ticket.despachado_constructora ? (
+              <button
+                type="button"
+                disabled={despachando}
+                onClick={() => handleDespacharConstructora(false)}
+                className="inline-flex items-center gap-1.5 rounded bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50 transition-colors"
+              >
+                <Send size={12} />
+                {despachando ? "Enviando correo..." : "Dar visto bueno y despachar a constructora"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={despachando}
+                onClick={() => {
+                  if (window.confirm("Este ticket ya fue enviado a la constructora. ¿Deseas reenviarlo por correo?")) {
+                    handleDespacharConstructora(true);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition-colors"
+              >
+                <Send size={12} />
+                {despachando ? "Reenviando..." : "Reenviar correo a constructora"}
+              </button>
+            )}
+          </div>
+        </div>
 
         <form onSubmit={handleGuardar} className="mt-4 border-t border-slate-100 pt-3.5 space-y-3">
           <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">

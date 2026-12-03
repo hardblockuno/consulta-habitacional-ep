@@ -315,10 +315,24 @@ class TicketPostventaSerializer(serializers.ModelSerializer):
             "respuesta_tecnica",
             "tecnico_responsable",
             "fecha_resolucion",
+            "despachado_constructora",
+            "fecha_despacho_constructora",
+            "despachado_por",
+            "correo_constructora_destino",
             "creado_en",
             "actualizado_en",
         ]
-        read_only_fields = ["id", "codigo", "fecha_resolucion", "creado_en", "actualizado_en"]
+        read_only_fields = [
+            "id",
+            "codigo",
+            "fecha_resolucion",
+            "despachado_constructora",
+            "fecha_despacho_constructora",
+            "despachado_por",
+            "correo_constructora_destino",
+            "creado_en",
+            "actualizado_en",
+        ]
 
     def to_internal_value(self, data):
         if hasattr(data, "dict"):

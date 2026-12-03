@@ -9,10 +9,23 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 
+def despachar_comprobante_beneficiario_async(ticket_id):
+    """
+    Despacha únicamente el comprobante de recepción al beneficiario (si indicó correo)
+    en un hilo secundario asíncrono. El envío a la constructora queda sujeto
+    al visto bueno del profesional desde la bandeja interna.
+    """
+    thread = threading.Thread(
+        target=_enviar_comprobante_worker,
+        args=(ticket_id,),
+        daemon=True,
+    )
+    thread.start()
+
+
 def despachar_correo_postventa_async(ticket_id):
     """
-    Despacha las notificaciones por correo en un hilo secundario asíncrono
-    para no demorar la respuesta de la API al beneficiario.
+    Alias de compatibilidad para despacho completo asíncrono.
     """
     thread = threading.Thread(
         target=_enviar_notificaciones_worker,
@@ -20,6 +33,29 @@ def despachar_correo_postventa_async(ticket_id):
         daemon=True,
     )
     thread.start()
+
+
+def _enviar_comprobante_worker(ticket_id):
+    from django.db import connection
+    connection.close()
+
+    from habitacional.models import TicketPostventa
+
+    try:
+        ticket = TicketPostventa.objects.get(id=ticket_id)
+    except TicketPostventa.DoesNotExist:
+        return
+    except Exception as e:
+        logger.exception(f"[POSTVENTA MAILER] Error recuperando ticket {ticket_id}: {e}")
+        return
+
+    if ticket.email and ticket.email.strip():
+        try:
+            _enviar_comprobante_beneficiario(ticket)
+        except Exception as e:
+            logger.exception(
+                f"[POSTVENTA MAILER] Error enviando comprobante a beneficiario {ticket.email}: {e}"
+            )
 
 
 def _enviar_notificaciones_worker(ticket_id):
@@ -65,15 +101,13 @@ def _enviar_notificaciones_worker(ticket_id):
             )
 
 
-def _enviar_correo_constructora(ticket):
-    destinatario = getattr(
-        settings, "CONSTRUCTORA_EMAIL_DEFAULT", "lucas.villar997@gmail.com"
+def _enviar_correo_constructora(ticket, destinatario=None, comentario_ep="", profesional=""):
+    destinatario = (
+        (destinatario or "").strip()
+        or getattr(settings, "CONSTRUCTORA_EMAIL_DEFAULT", "lucas.villar997@gmail.com")
     )
     if not destinatario:
-        logger.warning(
-            "[POSTVENTA MAILER] No hay correo de constructora configurado."
-        )
-        return
+        raise ValueError("No hay correo de constructora configurado.")
 
     es_urgente = ticket.urgencia == "urgente"
     prefijo_urgencia = "🚨 [URGENTE] " if es_urgente else "📋 "
@@ -116,6 +150,16 @@ def _enviar_correo_constructora(ticket):
     else:
         lineas_texto.append(f"• Recinto: {ticket.recinto or 'General'}")
         lineas_texto.append(f"• Falla reportada: {ticket.descripcion}")
+
+    if comentario_ep or profesional:
+        lineas_texto.extend(
+            [
+                "",
+                "VISTO BUENO ENTIDAD PATROCINANTE:",
+                f"• Revisado por: {profesional or 'Equipo Técnico EP'}",
+                f"• Observación EP: {comentario_ep or 'Validado para atención de constructora.'}",
+            ]
+        )
 
     lineas_texto.extend(
         [
@@ -231,6 +275,12 @@ def _enviar_correo_constructora(ticket):
             {filas_recintos_html}
           </div>
 
+          <!-- Aviso de Visto Bueno EP (si aplica) -->
+          {f'''<div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 12px 14px; font-size: 12px; color: #166534; margin-bottom: 16px;">
+            <strong>Visto Bueno Entidad Patrocinante ({profesional or "Equipo Técnico"}):</strong><br>
+            {comentario_ep or "Solicitud revisada y validada para atención de constructora."}
+          </div>''' if (comentario_ep or profesional) else ''}
+
           <!-- Aviso de Archivos Adjuntos -->
           <div style="background-color: #ecfeff; border: 1px solid #cffafe; border-radius: 8px; padding: 12px 14px; font-size: 12px; color: #0e7490; margin-bottom: 24px;">
             <strong>Nota para la Constructora:</strong> Las fotografías del daño registradas por la familia se encuentran adjuntas directamente a este correo para coordinar los materiales e inspección técnica en terreno.
@@ -273,6 +323,40 @@ def _enviar_correo_constructora(ticket):
     logger.info(
         f"[POSTVENTA MAILER] Correo para constructora enviado con éxito a {destinatario} para ticket {ticket.codigo}"
     )
+    return destinatario
+
+
+def enviar_ticket_a_constructora(ticket, destinatario=None, comentario_ep="", profesional=""):
+    """
+    Envía el ticket validado por el equipo técnico hacia la constructora
+    y registra la trazabilidad de despacho en el modelo TicketPostventa.
+    """
+    from habitacional.models import TicketPostventa
+
+    correo_final = _enviar_correo_constructora(
+        ticket,
+        destinatario=destinatario,
+        comentario_ep=comentario_ep,
+        profesional=profesional,
+    )
+    ticket.despachado_constructora = True
+    ticket.fecha_despacho_constructora = timezone.now()
+    if profesional:
+        ticket.despachado_por = profesional
+    ticket.correo_constructora_destino = correo_final
+    if ticket.estado == TicketPostventa.ESTADO_RECIBIDA:
+        ticket.estado = TicketPostventa.ESTADO_EN_GESTION
+    ticket.save(
+        update_fields=[
+            "despachado_constructora",
+            "fecha_despacho_constructora",
+            "despachado_por",
+            "correo_constructora_destino",
+            "estado",
+            "actualizado_en",
+        ]
+    )
+    return correo_final
 
 
 def _adjuntar_foto_correo(email, field_file, nombre_adjunto, etiqueta):
