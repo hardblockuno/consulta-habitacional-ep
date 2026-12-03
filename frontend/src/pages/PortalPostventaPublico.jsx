@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   AlertCircle,
   Camera,
+  Check,
   ExternalLink,
   FileText,
   Plus,
@@ -46,37 +47,45 @@ export default function PortalPostventaPublico() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-white sm:bg-slate-50/60 text-slate-900 antialiased">
+    <div className="min-h-screen flex flex-col bg-[#f6f7f9] text-slate-900 antialiased">
+      {/* Franja superior institucional */}
+      <div className="h-1 w-full bg-[#1e3a5f]" />
+
       {/* Encabezado Institucional */}
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3 sm:px-6">
-          <img
-            src="/sigep-symbol.png"
-            alt="SIGEP"
-            className="h-8 w-8 object-contain shrink-0"
-          />
-          <div className="min-w-0">
-            <p className="text-[11px] font-medium text-slate-500 truncate">
-              Entidad Patrocinante · SIGEP
-            </p>
-            <h1 className="text-sm font-semibold tracking-tight text-slate-900 leading-tight">
-              Postventa Habitacional
-            </h1>
+      <header className="border-b border-slate-200/90 bg-white">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <img
+              src="/sigep-symbol.png"
+              alt="SIGEP"
+              className="h-10 w-10 object-contain shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold tracking-wide uppercase text-[#1e3a5f]">
+                SIGEP · Entidad Patrocinante
+              </p>
+              <h1 className="text-base sm:text-lg font-semibold tracking-tight text-slate-900 leading-snug">
+                Atención de Postventa Habitacional
+              </h1>
+            </div>
           </div>
+          <p className="hidden sm:block text-right text-xs text-slate-500 max-w-[200px] leading-snug">
+            Ingreso y seguimiento de requerimientos de vivienda
+          </p>
         </div>
       </header>
 
       {/* Contenedor Principal */}
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-5 sm:px-6 sm:py-8">
-        {/* Navegación principal */}
-        <div className="mb-5 grid grid-cols-2 border-b border-slate-200">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-6 sm:px-6 sm:py-9">
+        {/* Navegación por pestañas */}
+        <div className="mb-5 grid grid-cols-2 rounded-lg border border-slate-200 bg-white p-1 shadow-2xs">
           <button
             type="button"
             onClick={() => setTab("ingresar")}
-            className={`min-h-[44px] border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${
+            className={`min-h-[44px] rounded-md px-3 py-2 text-sm font-medium transition-all ${
               tab === "ingresar"
-                ? "border-slate-900 text-slate-900"
-                : "border-transparent text-slate-500 hover:text-slate-800"
+                ? "bg-[#1e3a5f] text-white shadow-2xs"
+                : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
             }`}
           >
             Ingresar solicitud
@@ -84,18 +93,18 @@ export default function PortalPostventaPublico() {
           <button
             type="button"
             onClick={() => setTab("consultar")}
-            className={`min-h-[44px] border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${
+            className={`min-h-[44px] rounded-md px-3 py-2 text-sm font-medium transition-all ${
               tab === "consultar"
-                ? "border-slate-900 text-slate-900"
-                : "border-transparent text-slate-500 hover:text-slate-800"
+                ? "bg-[#1e3a5f] text-white shadow-2xs"
+                : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
             }`}
           >
             Consultar por RUT
           </button>
         </div>
 
-        {/* Contenido */}
-        <div className="sm:rounded-md sm:border sm:border-slate-200 sm:bg-white sm:p-6">
+        {/* Tarjeta Principal */}
+        <div className="rounded-lg border border-slate-200/90 bg-white p-5 sm:p-7 shadow-xs">
           {tab === "ingresar" ? (
             <FormularioPublico onIrAConsulta={handleIrAConsulta} />
           ) : (
@@ -106,7 +115,7 @@ export default function PortalPostventaPublico() {
 
       <FooterLegal
         subtitle="Plan Social · Entidad Patrocinante Habitacional"
-        className="mt-8 py-5 bg-white sm:bg-transparent"
+        className="mt-6 py-5 bg-white border-t border-slate-200/80"
       />
     </div>
   );
@@ -364,36 +373,41 @@ function FormularioPublico({ onIrAConsulta }) {
 
   if (ticketCreado) {
     return (
-      <div className="space-y-4">
-        <div className="border-l-2 border-emerald-600 bg-slate-50 p-3.5">
-          <p className="text-xs font-semibold text-emerald-800">
-            Solicitud registrada
-          </p>
-          <p className="mt-1 text-sm text-slate-900">
-            {ticketCreado.nombre}, tu solicitud quedó ingresada en el sistema con{" "}
-            {ticketCreado.items?.length || 1} recinto(s).
-          </p>
+      <div className="space-y-5">
+        <div className="flex items-start gap-3 rounded-md border border-emerald-200 bg-emerald-50/50 p-4">
+          <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded border border-emerald-300 bg-white text-emerald-700">
+            <Check size={14} strokeWidth={2.5} />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-slate-900">
+              Solicitud registrada correctamente
+            </p>
+            <p className="mt-0.5 text-xs text-slate-600 leading-relaxed">
+              {ticketCreado.nombre}, tu requerimiento quedó ingresado con{" "}
+              {ticketCreado.items?.length || 1} recinto(s) para revisión técnica.
+            </p>
+          </div>
         </div>
 
-        <div className="rounded border border-slate-200 p-4 space-y-3">
-          <div className="grid grid-cols-2 gap-3 border-b border-slate-100 pb-3">
+        <div className="rounded-md border border-slate-200 bg-slate-50/50 p-4 space-y-4">
+          <div className="grid grid-cols-2 gap-4 border-b border-slate-200 pb-3">
             <div>
-              <p className="text-[11px] text-slate-500">Código</p>
-              <p className="font-mono text-base font-semibold text-slate-900">
+              <p className="text-[11px] font-medium text-slate-500">Código de solicitud</p>
+              <p className="mt-0.5 font-mono text-base font-semibold text-[#1e3a5f]">
                 {ticketCreado.codigo}
               </p>
             </div>
             <div>
-              <p className="text-[11px] text-slate-500">RUT</p>
-              <p className="font-mono text-base font-semibold text-slate-900">
+              <p className="text-[11px] font-medium text-slate-500">RUT registrado</p>
+              <p className="mt-0.5 font-mono text-base font-semibold text-slate-900">
                 {ticketCreado.rut}
               </p>
             </div>
           </div>
 
           <div className="space-y-2">
-            <p className="text-xs font-medium text-slate-600">
-              Recintos ingresados
+            <p className="text-xs font-medium text-slate-700">
+              Resumen de recintos ingresados
             </p>
             {ticketCreado.items && ticketCreado.items.length > 0 ? (
               ticketCreado.items.map((it, idx) => (
@@ -409,10 +423,10 @@ function FormularioPublico({ onIrAConsulta }) {
                     />
                   )}
                   <div className="min-w-0 flex-1">
-                    <span className="font-medium text-slate-900 block text-xs">
+                    <span className="font-semibold text-slate-900 block text-xs">
                       {it.recinto}
                     </span>
-                    <p className="text-slate-600 line-clamp-1 text-xs">
+                    <p className="text-slate-600 line-clamp-1 text-xs mt-0.5">
                       {it.observaciones}
                     </p>
                   </div>
@@ -425,9 +439,9 @@ function FormularioPublico({ onIrAConsulta }) {
             )}
           </div>
 
-          <p className="text-xs text-slate-600 pt-1">
-            Puedes revisar el avance en cualquier momento ingresando tu RUT en la pestaña{" "}
-            <strong>Consultar por RUT</strong>.
+          <p className="border-l-2 border-[#1e3a5f] pl-3 text-xs text-slate-600">
+            Para revisar el avance o respuesta técnica más adelante, ingresa tu RUT en{" "}
+            <strong className="text-slate-800">Consultar por RUT</strong>.
           </p>
         </div>
 
@@ -435,7 +449,7 @@ function FormularioPublico({ onIrAConsulta }) {
           <button
             type="button"
             onClick={() => onIrAConsulta && onIrAConsulta(ticketCreado.rut)}
-            className="min-h-[44px] flex-1 rounded bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 transition-colors"
+            className="min-h-[44px] flex-1 rounded-md bg-[#1e3a5f] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#172e4c] transition-colors"
           >
             Ver estado con mi RUT
           </button>
@@ -456,7 +470,7 @@ function FormularioPublico({ onIrAConsulta }) {
                 },
               ]);
             }}
-            className="min-h-[44px] rounded border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+            className="min-h-[44px] rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors"
           >
             Ingresar otra solicitud
           </button>
@@ -466,145 +480,155 @@ function FormularioPublico({ onIrAConsulta }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
-      <div className="border-b border-slate-200 pb-3">
-        <h2 className="text-base font-semibold tracking-tight text-slate-900">
-          Solicitud de Postventa
+    <form onSubmit={handleSubmit} className="space-y-6">
+      <div className="border-b border-slate-200 pb-3.5">
+        <h2 className="text-base sm:text-lg font-semibold tracking-tight text-slate-900">
+          Formulario de Solicitud
         </h2>
-        <p className="text-xs text-slate-500 mt-0.5">
-          Completa tus datos y agrega cada recinto afectado con su descripción y fotografía.
+        <p className="text-xs sm:text-[13px] text-slate-500 mt-1">
+          Completa tus antecedentes y detalla cada recinto que requiera revisión técnica.
         </p>
       </div>
 
       {errorValidacion && (
-        <div className="rounded border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800 flex items-start gap-2">
-          <AlertCircle size={16} className="shrink-0 text-rose-600 mt-0.5" />
+        <div className="rounded-md border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800 flex items-start gap-2.5">
+          <AlertCircle size={17} className="shrink-0 text-rose-600 mt-0.5" />
           <span>{errorValidacion}</span>
         </div>
       )}
 
-      {/* Identificación del Beneficiario */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label className="block text-xs font-medium text-slate-700">
-            RUT del Beneficiario <span className="text-rose-600">*</span>
-          </label>
-          <input
-            type="text"
-            required
-            autoCapitalize="characters"
-            placeholder="12.345.678-9"
-            value={rut}
-            onChange={(e) => setRut(e.target.value)}
-            className="mt-1.5 min-h-[44px] w-full rounded border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none font-mono"
-          />
-          <span className="text-[11px] text-slate-500 mt-1 block">
-            Te servirá para consultar el estado sin contraseña.
-          </span>
+      {/* Paso 1: Antecedentes del Beneficiario */}
+      <div className="space-y-4">
+        <div className="flex items-center gap-2 border-b border-slate-100 pb-1.5">
+          <span className="font-mono text-xs font-semibold text-[#1e3a5f]">01</span>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
+            Datos del propietario y vivienda
+          </h3>
         </div>
 
-        <div>
-          <label className="block text-xs font-medium text-slate-700">
-            Nombre Completo <span className="text-rose-600">*</span>
-          </label>
-          <input
-            type="text"
-            required
-            autoComplete="name"
-            placeholder="Nombres y apellidos"
-            value={nombre}
-            onChange={(e) => setNombre(e.target.value)}
-            className="mt-1.5 min-h-[44px] w-full rounded border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label className="block text-xs font-medium text-slate-700">
-            Teléfono de Contacto <span className="text-rose-600">*</span>
-          </label>
-          <input
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            required
-            placeholder="+56 9 1234 5678"
-            value={telefono}
-            onChange={(e) => setTelefono(e.target.value)}
-            className="mt-1.5 min-h-[44px] w-full rounded border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium text-slate-700">
-            Correo Electrónico (opcional)
-          </label>
-          <input
-            type="email"
-            inputMode="email"
-            autoComplete="email"
-            placeholder="nombre@correo.cl"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="mt-1.5 min-h-[44px] w-full rounded border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-          />
-          <span className="text-[11px] text-slate-500 mt-1 block">
-            Para enviarte copia de respaldo.
-          </span>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label className="block text-xs font-medium text-slate-700">
-            Comité / Proyecto (opcional)
-          </label>
-          <input
-            type="text"
-            placeholder="Nombre del comité"
-            value={comite}
-            onChange={(e) => setComite(e.target.value)}
-            className="mt-1.5 min-h-[44px] w-full rounded border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium text-slate-700">
-            Dirección de la Vivienda
-          </label>
-          <input
-            type="text"
-            autoComplete="street-address"
-            placeholder="Pasaje, número o lote"
-            value={vivienda}
-            onChange={(e) => setVivienda(e.target.value)}
-            className="mt-1.5 min-h-[44px] w-full rounded border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-          />
-        </div>
-      </div>
-
-      {/* SECCIÓN DINÁMICA: RECINTOS AFECTADOS */}
-      <div className="space-y-3.5 pt-2">
-        <div className="flex items-baseline justify-between border-b border-slate-200 pb-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
+            <label className="block text-xs font-medium text-slate-700">
+              RUT del Beneficiario <span className="text-rose-600">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              autoCapitalize="characters"
+              placeholder="12.345.678-9"
+              value={rut}
+              onChange={(e) => setRut(e.target.value)}
+              className="mt-1.5 min-h-[44px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1e3a5f] focus:ring-1 focus:ring-[#1e3a5f]/20 focus:outline-none font-mono transition-colors"
+            />
+            <span className="text-[11px] text-slate-500 mt-1 block">
+              Permite consultar el estado sin contraseña.
+            </span>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Nombre Completo <span className="text-rose-600">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              autoComplete="name"
+              placeholder="Nombres y apellidos"
+              value={nombre}
+              onChange={(e) => setNombre(e.target.value)}
+              className="mt-1.5 min-h-[44px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1e3a5f] focus:ring-1 focus:ring-[#1e3a5f]/20 focus:outline-none transition-colors"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Teléfono de Contacto <span className="text-rose-600">*</span>
+            </label>
+            <input
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              required
+              placeholder="+56 9 1234 5678"
+              value={telefono}
+              onChange={(e) => setTelefono(e.target.value)}
+              className="mt-1.5 min-h-[44px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1e3a5f] focus:ring-1 focus:ring-[#1e3a5f]/20 focus:outline-none transition-colors"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Correo Electrónico <span className="text-slate-400 font-normal">(opcional)</span>
+            </label>
+            <input
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              placeholder="nombre@correo.cl"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="mt-1.5 min-h-[44px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1e3a5f] focus:ring-1 focus:ring-[#1e3a5f]/20 focus:outline-none transition-colors"
+            />
+            <span className="text-[11px] text-slate-500 mt-1 block">
+              Para enviarte copia de respaldo.
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Comité / Proyecto <span className="text-slate-400 font-normal">(opcional)</span>
+            </label>
+            <input
+              type="text"
+              placeholder="Nombre del comité"
+              value={comite}
+              onChange={(e) => setComite(e.target.value)}
+              className="mt-1.5 min-h-[44px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1e3a5f] focus:ring-1 focus:ring-[#1e3a5f]/20 focus:outline-none transition-colors"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Dirección de la Vivienda
+            </label>
+            <input
+              type="text"
+              autoComplete="street-address"
+              placeholder="Pasaje, número o lote"
+              value={vivienda}
+              onChange={(e) => setVivienda(e.target.value)}
+              className="mt-1.5 min-h-[44px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1e3a5f] focus:ring-1 focus:ring-[#1e3a5f]/20 focus:outline-none transition-colors"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Paso 2: Recintos Afectados */}
+      <div className="space-y-4 pt-1">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-xs font-semibold text-[#1e3a5f]">02</span>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
               Recintos afectados ({recintosItems.length})
             </h3>
-            <p className="text-xs text-slate-500">
-              Cada recinto requiere descripción y fotografía.
-            </p>
           </div>
+          <span className="text-[11px] text-slate-500">
+            Descripción y foto obligatorias
+          </span>
         </div>
 
         <div className="space-y-4">
           {recintosItems.map((item, index) => (
             <div
               key={item.id}
-              className="rounded border border-slate-200 bg-slate-50/60 p-3.5 sm:p-4 space-y-3.5"
+              className="rounded-md border border-slate-200 bg-slate-50/70 p-4 space-y-3.5"
             >
-              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                <span className="text-xs font-semibold text-slate-900">
+              <div className="flex items-center justify-between border-b border-slate-200/80 pb-2">
+                <span className="text-xs font-semibold text-[#1e3a5f]">
                   Recinto {index + 1}
                 </span>
 
@@ -628,7 +652,7 @@ function FormularioPublico({ onIrAConsulta }) {
                   <select
                     value={item.recinto}
                     onChange={(e) => actualizarRecinto(item.id, "recinto", e.target.value)}
-                    className="mt-1.5 min-h-[44px] w-full rounded border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                    className="mt-1.5 min-h-[44px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-[#1e3a5f] focus:ring-1 focus:ring-[#1e3a5f]/20 focus:outline-none"
                   >
                     {OPCIONES_RECINTOS.map((op) => (
                       <option key={op} value={op}>
@@ -650,7 +674,7 @@ function FormularioPublico({ onIrAConsulta }) {
                       onChange={(e) =>
                         actualizarRecinto(item.id, "otroRecinto", e.target.value)
                       }
-                      className="mt-1.5 min-h-[44px] w-full rounded border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                      className="mt-1.5 min-h-[44px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1e3a5f] focus:ring-1 focus:ring-[#1e3a5f]/20 focus:outline-none"
                     />
                   </div>
                 )}
@@ -668,18 +692,19 @@ function FormularioPublico({ onIrAConsulta }) {
                   onChange={(e) =>
                     actualizarRecinto(item.id, "observaciones", e.target.value)
                   }
-                  className="mt-1.5 w-full rounded border border-slate-300 bg-white p-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none leading-relaxed"
+                  className="mt-1.5 w-full rounded-md border border-slate-300 bg-white p-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1e3a5f] focus:ring-1 focus:ring-[#1e3a5f]/20 focus:outline-none leading-relaxed"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Fotografía de {item.recinto === "Otro" ? item.otroRecinto || "este recinto" : item.recinto}{" "}
+                  Fotografía de{" "}
+                  {item.recinto === "Otro" ? item.otroRecinto || "este recinto" : item.recinto}{" "}
                   <span className="text-rose-600">*</span>
                 </label>
 
                 {item.procesando ? (
-                  <div className="rounded border border-slate-300 bg-white p-4 text-center text-xs text-slate-600">
+                  <div className="rounded-md border border-slate-300 bg-white p-4 text-center text-xs text-slate-600">
                     Optimizando fotografía...
                   </div>
                 ) : !item.fotoPreview ? (
@@ -690,15 +715,17 @@ function FormularioPublico({ onIrAConsulta }) {
                       const dropped = e.dataTransfer?.files?.[0];
                       if (dropped) handleFotoRecinto(item.id, dropped);
                     }}
-                    className="flex min-h-[84px] flex-col items-center justify-center rounded border border-dashed border-slate-400 bg-white p-4 text-center cursor-pointer active:bg-slate-50 hover:border-slate-600 transition-colors"
+                    className="flex min-h-[92px] flex-col items-center justify-center rounded-md border border-dashed border-slate-300 bg-white p-4 text-center cursor-pointer active:bg-slate-50 hover:border-[#1e3a5f] hover:bg-slate-50/50 transition-colors"
                   >
-                    <Camera size={20} className="text-slate-500 mb-1" />
+                    <Camera size={22} className="text-[#1e3a5f] mb-1.5" />
                     <span className="text-sm font-medium text-slate-800">
-                      <span className="sm:hidden">Tomar o seleccionar foto</span>
-                      <span className="hidden sm:inline">Seleccionar o arrastrar fotografía aquí</span>
+                      <span className="sm:hidden">Tomar o seleccionar fotografía</span>
+                      <span className="hidden sm:inline">
+                        Seleccionar o arrastrar fotografía aquí
+                      </span>
                     </span>
                     <span className="text-[11px] text-slate-500 mt-0.5">
-                      JPG, PNG o WEBP
+                      Formatos JPG, PNG o WEBP
                     </span>
                     <input
                       type="file"
@@ -708,7 +735,7 @@ function FormularioPublico({ onIrAConsulta }) {
                     />
                   </label>
                 ) : (
-                  <div className="flex items-center justify-between gap-3 rounded border border-slate-200 bg-white p-2.5">
+                  <div className="flex items-center justify-between gap-3 rounded-md border border-slate-200 bg-white p-2.5">
                     <div className="flex items-center gap-3 min-w-0">
                       <img
                         src={item.fotoPreview}
@@ -720,7 +747,7 @@ function FormularioPublico({ onIrAConsulta }) {
                           {item.foto.name}
                         </p>
                         <p className="text-[11px] text-slate-500">
-                          {Math.max(1, Math.round(item.foto.size / 1024))} KB
+                          {Math.max(1, Math.round(item.foto.size / 1024))} KB · Lista
                         </p>
                       </div>
                     </div>
@@ -743,23 +770,23 @@ function FormularioPublico({ onIrAConsulta }) {
         <button
           type="button"
           onClick={agregarRecinto}
-          className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded border border-dashed border-slate-400 bg-white py-2.5 px-4 text-sm font-medium text-slate-800 hover:bg-slate-50 transition-colors"
+          className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-md border border-dashed border-slate-300 bg-white py-2.5 px-4 text-sm font-medium text-[#1e3a5f] hover:border-[#1e3a5f] hover:bg-slate-50 transition-colors"
         >
-          <Plus size={16} className="text-slate-700" />
+          <Plus size={16} />
           <span>Agregar otro recinto afectado</span>
         </button>
       </div>
 
       {/* Urgencia */}
-      <label className="flex items-start gap-3 rounded border border-slate-200 bg-slate-50/70 p-3.5 cursor-pointer">
+      <label className="flex items-start gap-3 rounded-md border border-slate-200 bg-slate-50/70 p-3.5 cursor-pointer hover:bg-slate-50 transition-colors">
         <input
           type="checkbox"
           checked={esUrgente}
           onChange={(e) => setEsUrgente(e.target.checked)}
-          className="mt-0.5 h-4 w-4 rounded border-slate-400 text-slate-900 focus:ring-slate-900"
+          className="mt-0.5 h-4 w-4 rounded border-slate-400 text-[#1e3a5f] focus:ring-[#1e3a5f]"
         />
         <span className="text-xs text-slate-700 leading-relaxed">
-          Marcar como urgente (filtración continua de agua potable o fuga de gas).
+          Marcar como prioritario (filtración continua de agua potable o fuga en red de gas).
         </span>
       </label>
 
@@ -767,11 +794,13 @@ function FormularioPublico({ onIrAConsulta }) {
         <button
           type="submit"
           disabled={enviando}
-          className="min-h-[48px] w-full rounded bg-slate-900 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800 transition-colors disabled:opacity-50"
+          className="min-h-[48px] w-full rounded-md bg-[#1e3a5f] px-4 py-3 text-sm font-semibold text-white hover:bg-[#172e4c] transition-colors disabled:opacity-50 shadow-2xs"
         >
           {enviando
             ? "Registrando solicitud..."
-            : `Enviar solicitud (${recintosItems.length} recinto${recintosItems.length > 1 ? "s" : ""})`}
+            : `Enviar solicitud (${recintosItems.length} recinto${
+                recintosItems.length > 1 ? "s" : ""
+              })`}
         </button>
 
         {enviando && esperaLarga && (
@@ -835,29 +864,29 @@ function ConsultaPublica({ rutInicial = "" }) {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="border-b border-slate-200 pb-3">
-        <h2 className="text-base font-semibold tracking-tight text-slate-900">
+    <div className="space-y-5">
+      <div className="border-b border-slate-200 pb-3.5">
+        <h2 className="text-base sm:text-lg font-semibold tracking-tight text-slate-900">
           Consultar estado de solicitudes
         </h2>
-        <p className="text-xs text-slate-500 mt-0.5">
-          Ingresa tu RUT para revisar el avance y respuesta técnica de tus solicitudes.
+        <p className="text-xs sm:text-[13px] text-slate-500 mt-1">
+          Ingresa tu RUT para revisar en qué etapa se encuentran tus requerimientos y el informe técnico.
         </p>
       </div>
 
-      <form onSubmit={handleConsultar} className="flex flex-col sm:flex-row gap-2">
+      <form onSubmit={handleConsultar} className="flex flex-col sm:flex-row gap-2.5">
         <input
           type="text"
           autoCapitalize="characters"
           placeholder="Ingresa tu RUT (ej: 12.345.678-9)"
           value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)}
-          className="min-h-[44px] flex-1 rounded border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none font-mono"
+          className="min-h-[44px] flex-1 rounded-md border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1e3a5f] focus:ring-1 focus:ring-[#1e3a5f]/20 focus:outline-none font-mono"
         />
         <button
           type="submit"
           disabled={cargando || !busqueda.trim()}
-          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded bg-slate-900 px-5 py-2 text-sm font-medium text-white hover:bg-slate-800 transition-colors disabled:opacity-50"
+          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md bg-[#1e3a5f] px-5 py-2 text-sm font-medium text-white hover:bg-[#172e4c] transition-colors disabled:opacity-50"
         >
           <Search size={15} />
           <span>{cargando ? "Buscando..." : "Consultar"}</span>
@@ -871,7 +900,7 @@ function ConsultaPublica({ rutInicial = "" }) {
       )}
 
       {errorMsg && (
-        <div className="rounded border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800 flex items-center gap-2">
+        <div className="rounded-md border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800 flex items-center gap-2">
           <AlertCircle size={15} className="shrink-0 text-rose-600" />
           <span>{errorMsg}</span>
         </div>
@@ -889,7 +918,7 @@ function ConsultaPublica({ rutInicial = "" }) {
           </div>
 
           {resultados.length === 0 ? (
-            <div className="rounded border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-600">
+            <div className="rounded-md border border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-600">
               <FileText size={24} className="mx-auto text-slate-400 mb-2" />
               <p className="font-medium text-slate-800">
                 No hay solicitudes registradas para este RUT
@@ -902,23 +931,23 @@ function ConsultaPublica({ rutInicial = "" }) {
             resultados.map((t) => (
               <div
                 key={t.id}
-                className="rounded border border-slate-200 bg-white p-4 space-y-3 text-xs"
+                className="rounded-md border border-slate-200 bg-white p-4 sm:p-5 space-y-3.5 text-xs shadow-2xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-semibold text-slate-900">
+                    <span className="font-mono text-xs font-semibold text-[#1e3a5f]">
                       {t.codigo}
                     </span>
                     {t.urgencia === "urgente" && (
                       <span className="text-[11px] font-medium text-rose-700">
-                        · Urgente
+                        · Prioritario
                       </span>
                     )}
                   </div>
                   <EtiquetaEstado estado={t.estado} />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-600">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-slate-600">
                   <div>
                     <span className="text-slate-400 block text-[11px]">Beneficiario</span>
                     <strong className="text-slate-900 font-medium">{t.nombre}</strong> ({t.rut})
@@ -962,7 +991,7 @@ function ConsultaPublica({ rutInicial = "" }) {
                               alt={it.recinto}
                               className="h-12 w-12 object-cover rounded shrink-0"
                             />
-                            <span className="text-xs font-medium text-slate-700 inline-flex items-center gap-1">
+                            <span className="text-xs font-medium text-[#1e3a5f] inline-flex items-center gap-1">
                               Ver fotografía <ExternalLink size={12} className="text-slate-400" />
                             </span>
                           </a>
@@ -988,7 +1017,7 @@ function ConsultaPublica({ rutInicial = "" }) {
                           alt="Foto adjunta"
                           className="h-12 w-12 object-cover rounded shrink-0"
                         />
-                        <span className="text-xs font-medium text-slate-700 inline-flex items-center gap-1">
+                        <span className="text-xs font-medium text-[#1e3a5f] inline-flex items-center gap-1">
                           Ver fotografía <ExternalLink size={12} className="text-slate-400" />
                         </span>
                       </a>
@@ -1001,13 +1030,13 @@ function ConsultaPublica({ rutInicial = "" }) {
                 </p>
 
                 {t.estado === "recibida" && (
-                  <div className="border-l-2 border-amber-500 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                  <div className="border-l-2 border-amber-600 bg-slate-50 px-3 py-2 text-xs text-slate-700">
                     Solicitud recibida. En revisión para derivación a la constructora.
                   </div>
                 )}
 
                 {t.estado === "en_gestion" && (
-                  <div className="border-l-2 border-blue-600 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                  <div className="border-l-2 border-[#1e3a5f] bg-slate-50 px-3 py-2 text-xs text-slate-700">
                     En atención. Derivada a revisión técnica o programación de visita en terreno.
                   </div>
                 )}
@@ -1043,7 +1072,7 @@ function EtiquetaEstado({ estado }) {
     return <span className="text-xs font-semibold text-emerald-700">Resuelta</span>;
   }
   if (estado === "en_gestion") {
-    return <span className="text-xs font-semibold text-blue-700">En gestión</span>;
+    return <span className="text-xs font-semibold text-[#1e3a5f]">En gestión</span>;
   }
   return <span className="text-xs font-semibold text-amber-700">Recibida</span>;
 }
