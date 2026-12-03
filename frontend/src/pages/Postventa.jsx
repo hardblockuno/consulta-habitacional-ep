@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Trash2,
   Wrench,
   X,
 } from "lucide-react";
@@ -370,7 +371,12 @@ function BandejaEP() {
               prev.map((t) => (t.id === ticketActualizado.id ? ticketActualizado : t))
             );
             setTicketSeleccionado(ticketActualizado);
-            cargarDatos();
+            cargarDatos(pagina);
+          }}
+          onEliminado={(ticketIdEliminado) => {
+            setTickets((prev) => prev.filter((t) => t.id !== ticketIdEliminado));
+            setTicketSeleccionado(null);
+            cargarDatos(pagina);
           }}
         />
       )}
@@ -378,12 +384,13 @@ function BandejaEP() {
   );
 }
 
-function ModalGestionTicket({ ticket, onClose, onGuardado }) {
+function ModalGestionTicket({ ticket, onClose, onGuardado, onEliminado }) {
   const [estado, setEstado] = useState(ticket.estado || "recibida");
   const [urgencia, setUrgencia] = useState(ticket.urgencia || "normal");
   const [respuesta, setRespuesta] = useState(ticket.respuesta_tecnica || "");
   const [tecnico, setTecnico] = useState(ticket.tecnico_responsable || "");
   const [guardando, setGuardando] = useState(false);
+  const [eliminando, setEliminando] = useState(false);
   const [despachando, setDespachando] = useState(false);
   const [correoConstructora, setCorreoConstructora] = useState(
     ticket.correo_constructora_destino || ""
@@ -415,6 +422,26 @@ function ModalGestionTicket({ ticket, onClose, onGuardado }) {
       );
     } finally {
       setDespachando(false);
+    }
+  };
+
+  const handleEliminarTicket = async () => {
+    if (
+      !window.confirm(
+        `¿Eliminar definitivamente el ticket ${ticket.codigo} de ${ticket.nombre}? Se borrarán también sus recintos y fotografías asociadas.`
+      )
+    ) {
+      return;
+    }
+    setEliminando(true);
+    try {
+      await api.delete(`/postventa/tickets/${ticket.id}/`);
+      if (onEliminado) onEliminado(ticket.id);
+    } catch (err) {
+      console.error("Error eliminando ticket:", err);
+      alert(err.response?.data?.detail || "No fue posible eliminar el ticket.");
+    } finally {
+      setEliminando(false);
     }
   };
 
@@ -747,21 +774,33 @@ function ModalGestionTicket({ ticket, onClose, onGuardado }) {
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <button
               type="button"
-              onClick={onClose}
-              className="rounded border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors"
+              disabled={eliminando || guardando}
+              onClick={handleEliminarTicket}
+              className="inline-flex items-center gap-1.5 rounded border border-rose-200 bg-white px-3 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-50 transition-colors"
             >
-              Cerrar
+              <Trash2 size={13} />
+              {eliminando ? "Eliminando..." : "Eliminar ticket"}
             </button>
-            <button
-              type="submit"
-              disabled={guardando}
-              className="rounded bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 transition-colors disabled:opacity-50"
-            >
-              {guardando ? "Guardando..." : "Guardar Resolución"}
-            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors"
+              >
+                Cerrar
+              </button>
+              <button
+                type="submit"
+                disabled={guardando || eliminando}
+                className="rounded bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 transition-colors disabled:opacity-50"
+              >
+                {guardando ? "Guardando..." : "Guardar Resolución"}
+              </button>
+            </div>
           </div>
         </form>
       </div>

@@ -350,3 +350,30 @@ class TicketPostventaAPITests(TestCase):
         t1.delete()
         t3 = TicketPostventa.objects.create(rut="3-5", nombre="C", descripcion="Falla C")
         self.assertNotEqual(t3.codigo, t2.codigo)
+
+    def test_eliminar_ticket_postventa(self):
+        from django.contrib.auth.models import User
+        from rest_framework.authtoken.models import Token
+        from habitacional.models import ItemTicketPostventa
+
+        ticket = TicketPostventa.objects.create(
+            rut="14.555.666-7",
+            nombre="Ticket Prueba Eliminar",
+            descripcion="Registro de prueba",
+        )
+        ItemTicketPostventa.objects.create(ticket=ticket, recinto="Baño", observaciones="Prueba")
+
+        # Anónimo no puede eliminar
+        resp_anon = self.client.delete(f"/api/postventa/tickets/{ticket.id}/")
+        self.assertEqual(resp_anon.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Profesional autenticado sí puede eliminar
+        user = User.objects.create_user(username="prof@ep.cl", email="prof@ep.cl", password="Password123!")
+        token, _ = Token.objects.get_or_create(user=user)
+        resp_del = self.client.delete(
+            f"/api/postventa/tickets/{ticket.id}/",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(resp_del.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(TicketPostventa.objects.filter(id=ticket.id).exists())
+        self.assertEqual(ItemTicketPostventa.objects.filter(ticket_id=ticket.id).count(), 0)

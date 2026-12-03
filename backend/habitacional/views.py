@@ -568,6 +568,30 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
     pagination_class = PostventaPagination
     parser_classes = [parsers.MultiPartParser, parsers.FormParser, parsers.JSONParser]
 
+    def get_permissions(self):
+        if self.action in {"destroy", "despachar_constructora"}:
+            return [permissions.IsAuthenticated()]
+        return [permissions.AllowAny()]
+
+    def destroy(self, request, *args, **kwargs):
+        ticket = TicketPostventa.objects.prefetch_related("items").get(pk=self.get_object().pk)
+        archivos = []
+        for it in ticket.items.all():
+            if it.foto:
+                archivos.append(it.foto)
+        if ticket.foto:
+            archivos.append(ticket.foto)
+
+        ticket.delete()
+
+        for archivo in archivos:
+            try:
+                archivo.storage.delete(archivo.name)
+            except Exception as exc:
+                logger.warning("No se pudo limpiar archivo %s al eliminar ticket: %s", archivo.name, exc)
+
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     def get_queryset(self):
         queryset = super().get_queryset().prefetch_related("items")
         estado = self.request.query_params.get("estado", "").strip()
