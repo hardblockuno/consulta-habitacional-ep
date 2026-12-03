@@ -110,7 +110,7 @@ def _enviar_correo_constructora(ticket, destinatario=None, comentario_ep="", pro
         raise ValueError("No hay correo de constructora configurado.")
 
     es_urgente = ticket.urgencia == "urgente"
-    prefijo_urgencia = "🚨 [URGENTE] " if es_urgente else "📋 "
+    prefijo_urgencia = "[URGENTE] " if es_urgente else ""
     asunto = f"{prefijo_urgencia}Postventa {ticket.codigo} · {ticket.nombre} · {ticket.recinto or 'Vivienda'}"
 
     # Limpieza de teléfono para enlace directo WhatsApp
@@ -185,7 +185,7 @@ def _enviar_correo_constructora(ticket, destinatario=None, comentario_ep="", pro
                 <div style="color: #334155; font-size: 13px; line-height: 1.5; margin-bottom: 8px;">
                     {it.observaciones or 'Sin observaciones adicionales.'}
                 </div>
-                {'<div style="font-size: 11px; color: #0284c7; font-weight: 600;">📎 Fotografía de este recinto adjunta en este correo</div>' if it.foto else '<div style="font-size: 11px; color: #94a3b8;">Sin fotografía adjunta</div>'}
+                {'<div style="font-size: 11px; color: #0284c7; font-weight: 600;">Fotografía de este recinto adjunta en este correo</div>' if it.foto else '<div style="font-size: 11px; color: #94a3b8;">Sin fotografía adjunta</div>'}
             </div>
             """
     else:
@@ -197,9 +197,9 @@ def _enviar_correo_constructora(ticket, destinatario=None, comentario_ep="", pro
         """
 
     badge_urgencia = (
-        """<span style="background-color: #fee2e2; color: #991b1b; padding: 4px 10px; border-radius: 9999px; font-size: 11px; font-weight: 700; border: 1px solid #fecaca; text-transform: uppercase;">🚨 Urgencia Prioritaria</span>"""
+        """<span style="color: #991b1b; font-size: 11px; font-weight: 700; text-transform: uppercase;">Urgencia prioritaria</span>"""
         if es_urgente
-        else """<span style="background-color: #f1f5f9; color: #475569; padding: 4px 10px; border-radius: 9999px; font-size: 11px; font-weight: 600; border: 1px solid #e2e8f0;">Normal</span>"""
+        else """<span style="color: #475569; font-size: 11px; font-weight: 600;">Normal</span>"""
     )
 
     cuerpo_html = f"""
@@ -422,7 +422,7 @@ Entidad Patrocinante Habitacional
           El requerimiento técnico y las fotografías fueron enviados a la constructora responsable para programar la atención en terreno.
         </p>
         <p style="font-size: 12px; color: #64748b; line-height: 1.5;">
-          💡 <em>Puede consultar en todo momento el avance de su caso ingresando únicamente su RUT en la pestaña <strong>"Consultar Estado por RUT"</strong> de nuestra plataforma.</em>
+          <em>Puede consultar el avance de su solicitud en cualquier momento ingresando su RUT en la pestaña <strong>"Consultar por RUT"</strong> de la plataforma.</em>
         </p>
         <div style="border-top: 1px solid #e2e8f0; margin-top: 20px; padding-top: 12px; font-size: 11px; color: #94a3b8; text-align: center;">
           Plan Social · Entidad Patrocinante Habitacional
