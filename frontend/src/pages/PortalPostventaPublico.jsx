@@ -49,7 +49,7 @@ export default function PortalPostventaPublico() {
     <div className="min-h-screen flex flex-col bg-white sm:bg-slate-50/60 text-slate-900 antialiased">
       {/* Encabezado Institucional */}
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3 sm:px-6">
           <img
             src="/sigep-symbol.png"
             alt="SIGEP"
@@ -67,7 +67,7 @@ export default function PortalPostventaPublico() {
       </header>
 
       {/* Contenedor Principal */}
-      <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-5 sm:px-6 sm:py-8">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-5 sm:px-6 sm:py-8">
         {/* Navegación principal */}
         <div className="mb-5 grid grid-cols-2 border-b border-slate-200">
           <button
@@ -683,10 +683,19 @@ function FormularioPublico({ onIrAConsulta }) {
                     Optimizando fotografía...
                   </div>
                 ) : !item.fotoPreview ? (
-                  <label className="flex min-h-[84px] flex-col items-center justify-center rounded border border-dashed border-slate-400 bg-white p-4 text-center cursor-pointer active:bg-slate-50 hover:border-slate-600 transition-colors">
+                  <label
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const dropped = e.dataTransfer?.files?.[0];
+                      if (dropped) handleFotoRecinto(item.id, dropped);
+                    }}
+                    className="flex min-h-[84px] flex-col items-center justify-center rounded border border-dashed border-slate-400 bg-white p-4 text-center cursor-pointer active:bg-slate-50 hover:border-slate-600 transition-colors"
+                  >
                     <Camera size={20} className="text-slate-500 mb-1" />
                     <span className="text-sm font-medium text-slate-800">
-                      Tomar o seleccionar foto
+                      <span className="sm:hidden">Tomar o seleccionar foto</span>
+                      <span className="hidden sm:inline">Seleccionar o arrastrar fotografía aquí</span>
                     </span>
                     <span className="text-[11px] text-slate-500 mt-0.5">
                       JPG, PNG o WEBP
