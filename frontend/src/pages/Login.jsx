@@ -1,6 +1,7 @@
 import { Lock, Mail } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { despertarServidor } from "../api/client.js";
 import FooterLegal from "../components/FooterLegal.jsx";
 import { getHomeRouteForRole } from "../components/ProtectedRoute.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -14,6 +15,10 @@ export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    despertarServidor();
+  }, []);
 
   async function handleSubmit(e) {
     e.preventDefault();

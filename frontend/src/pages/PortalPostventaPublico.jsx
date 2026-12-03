@@ -22,7 +22,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { api } from "../api/client.js";
+import { api, despertarServidor } from "../api/client.js";
 import FooterLegal from "../components/FooterLegal.jsx";
 
 const OPCIONES_RECINTOS = [
@@ -42,6 +42,15 @@ const OPCIONES_RECINTOS = [
 export default function PortalPostventaPublico() {
   const [tab, setTab] = useState("ingresar"); // "ingresar" | "consultar"
   const [rutConsultaDirecta, setRutConsultaDirecta] = useState("");
+
+  // Pre-calentar servidor apenas la familia abre el portal (mientras completa el formulario)
+  useEffect(() => {
+    despertarServidor();
+    const interval = setInterval(() => {
+      despertarServidor();
+    }, 10 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, []);
 
   const handleIrAConsulta = (rutParaConsultar = "") => {
     if (rutParaConsultar) {
@@ -151,8 +160,18 @@ function FormularioPublico({ onIrAConsulta }) {
   ]);
 
   const [enviando, setEnviando] = useState(false);
+  const [esperaLarga, setEsperaLarga] = useState(false);
   const [errorValidacion, setErrorValidacion] = useState("");
   const [ticketCreado, setTicketCreado] = useState(null);
+
+  useEffect(() => {
+    if (!enviando) {
+      setEsperaLarga(false);
+      return;
+    }
+    const timer = setTimeout(() => setEsperaLarga(true), 4000);
+    return () => clearTimeout(timer);
+  }, [enviando]);
 
   // Agregar nuevo recinto
   const agregarRecinto = () => {
@@ -799,6 +818,12 @@ function FormularioPublico({ onIrAConsulta }) {
         <Send size={14} />
         {enviando ? "Registrando Solicitud..." : `Registrar Solicitud Oficial (${recintosItems.length} recinto${recintosItems.length > 1 ? "s" : ""})`}
       </button>
+
+      {enviando && esperaLarga && (
+        <p className="text-center text-[11px] text-slate-500 animate-pulse">
+          Conectando con el servidor seguro... esto puede tardar hasta 40 segundos la primera vez. Por favor no cierres esta pantalla.
+        </p>
+      )}
     </form>
   );
 }
@@ -810,7 +835,17 @@ function ConsultaPublica({ rutInicial = "" }) {
   const [busqueda, setBusqueda] = useState(rutInicial);
   const [resultados, setResultados] = useState(null);
   const [cargando, setCargando] = useState(false);
+  const [esperaLarga, setEsperaLarga] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+
+  useEffect(() => {
+    if (!cargando) {
+      setEsperaLarga(false);
+      return;
+    }
+    const timer = setTimeout(() => setEsperaLarga(true), 4000);
+    return () => clearTimeout(timer);
+  }, [cargando]);
 
   const ejecutarConsulta = async (termino) => {
     const valor = termino.trim();
@@ -873,6 +908,12 @@ function ConsultaPublica({ rutInicial = "" }) {
           {cargando ? "Buscando..." : "Consultar"}
         </button>
       </form>
+
+      {cargando && esperaLarga && (
+        <p className="text-[11px] text-slate-500 animate-pulse">
+          Conectando con el servidor... esto puede tardar hasta 40 segundos tras un periodo sin actividad.
+        </p>
+      )}
 
       {errorMsg && (
         <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700 flex items-center gap-2">

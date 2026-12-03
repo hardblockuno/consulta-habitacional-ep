@@ -377,3 +377,8 @@ class TicketPostventaAPITests(TestCase):
         self.assertEqual(resp_del.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(TicketPostventa.objects.filter(id=ticket.id).exists())
         self.assertEqual(ItemTicketPostventa.objects.filter(ticket_id=ticket.id).count(), 0)
+
+    def test_health_endpoint_warmup(self):
+        resp = self.client.get("/api/health/")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data.get("status") if hasattr(resp, "data") else resp.json().get("status"), "ok")

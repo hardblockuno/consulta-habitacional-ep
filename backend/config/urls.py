@@ -14,6 +14,7 @@ def health_check(request):
 
 urlpatterns = [
     path("", health_check, name="health-check"),
+    path("api/health/", health_check, name="api-health-check"),
     path("admin/", admin.site.urls),
     path("api/", include("habitacional.urls")),
 ]

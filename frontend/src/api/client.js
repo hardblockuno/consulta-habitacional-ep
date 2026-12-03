@@ -50,6 +50,13 @@ export const api = axios.create({
   timeout: 120000,
 });
 
+/**
+ * Despierta el servidor backend en segundo plano (útil en Render Free ante cold starts).
+ */
+export function despertarServidor() {
+  return api.get("/health/", { timeout: 65000 }).catch(() => null);
+}
+
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("sigep_auth_token");
   if (token) {
