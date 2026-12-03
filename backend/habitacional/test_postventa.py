@@ -192,3 +192,78 @@ class TicketPostventaAPITests(TestCase):
         self.assertIn("carlos.morales@ejemplo.cl", msg_beneficiario.to)
         self.assertIn(ticket.codigo, msg_beneficiario.subject)
         self.assertIn("Carlos Morales", msg_beneficiario.body)
+
+    def test_compresion_automatica_imagen_grande(self):
+        import io
+        import json
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        # Crear imagen PNG grande de 2400x1800 px con ruido/gradiente para comprobar compresión
+        img = Image.new("RGBA", (2400, 1800), (180, 120, 90, 255))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        peso_original = buf.tell()
+        foto_grande = SimpleUploadedFile("fachada_grande.png", buf.getvalue(), content_type="image/png")
+
+        payload = {
+            "rut": "16.111.222-3",
+            "nombre": "Pedro Castro",
+            "telefono": "+56933445566",
+            "items": json.dumps([
+                {
+                    "recinto": "Fachada / Muros Exteriores",
+                    "observaciones": "Fisura superficial en estuco exterior",
+                    "foto_key": "item_foto_0",
+                }
+            ]),
+            "item_foto_0": foto_grande,
+        }
+        response = self.client.post("/api/postventa/tickets/", payload, format="multipart")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        ticket = TicketPostventa.objects.get(id=response.data["id"])
+        item = ticket.items.first()
+        self.assertTrue(item.foto.name.endswith(".jpg"))
+        with item.foto.open("rb") as f:
+            data_guardada = f.read()
+        with Image.open(io.BytesIO(data_guardada)) as img_guardada:
+            self.assertLessEqual(max(img_guardada.size), 1400)
+            self.assertEqual(img_guardada.format, "JPEG")
+        self.assertLess(len(data_guardada), peso_original + 50000)
+
+    def test_cloudinary_storage_y_adjunto_correo_sin_path_local(self):
+        from unittest.mock import patch
+        from django.core import mail
+        from django.core.files.base import ContentFile
+        from habitacional.storage import CloudinaryMediaStorage
+        from habitacional.services.postventa_mailer import _adjuntar_foto_correo
+
+        storage = CloudinaryMediaStorage(prefix="sigep_test")
+        with patch("cloudinary.uploader.upload") as mock_upload, patch(
+            "cloudinary.utils.cloudinary_url",
+            return_value=("https://res.cloudinary.com/demo/image/upload/sigep_test/foto_abc12345.jpg", {}),
+        ):
+            nombre_guardado = storage._save("postventa/foto.jpg", ContentFile(b"fake-jpeg-bytes", name="foto.jpg"))
+            self.assertEqual(nombre_guardado, "sigep_test/postventa/foto.jpg")
+            mock_upload.assert_called_once()
+            self.assertEqual(
+                storage.url(nombre_guardado),
+                "https://res.cloudinary.com/demo/image/upload/sigep_test/foto_abc12345.jpg",
+            )
+
+        # Verificar que el mailer adjunta fotos mediante open('rb') sin usar .path
+        class RemoteFieldFileStub:
+            name = "sigep_test/postventa/foto.jpg"
+
+            @property
+            def path(self):
+                raise NotImplementedError("Storage remoto no soporta .path")
+
+            def open(self, mode="rb"):
+                return ContentFile(b"\xff\xd8\xff\xe0jpeg-content", name="foto.jpg")
+
+        msg = mail.EmailMultiAlternatives("Asunto", "Cuerpo", "from@sigep.cl", ["to@sigep.cl"])
+        _adjuntar_foto_correo(msg, RemoteFieldFileStub(), "Foto_1_Bano.jpg", "test remoto")
+        self.assertEqual(len(msg.attachments), 1)
+        self.assertEqual(msg.attachments[0][0], "Foto_1_Bano.jpg")

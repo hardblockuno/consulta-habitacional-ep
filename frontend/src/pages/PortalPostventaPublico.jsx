@@ -192,20 +192,70 @@ function FormularioPublico({ onIrAConsulta }) {
     );
   };
 
+  // Comprimir foto en el navegador para subidas rápidas desde celular
+  const comprimirImagenCliente = (file, maxSide = 1400, quality = 0.82) =>
+    new Promise((resolve) => {
+      if (!file || file.size <= 350 * 1024) {
+        resolve(file);
+        return;
+      }
+      const img = new Image();
+      const objUrl = URL.createObjectURL(file);
+      img.onload = () => {
+        try {
+          let { width, height } = img;
+          if (Math.max(width, height) > maxSide) {
+            const ratio = maxSide / Math.max(width, height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          canvas.toBlob(
+            (blob) => {
+              URL.revokeObjectURL(objUrl);
+              if (blob && blob.size < file.size) {
+                const nombreBase = file.name.replace(/\.[^/.]+$/, "");
+                resolve(new File([blob], `${nombreBase}.jpg`, { type: "image/jpeg" }));
+              } else {
+                resolve(file);
+              }
+            },
+            "image/jpeg",
+            quality
+          );
+        } catch {
+          URL.revokeObjectURL(objUrl);
+          resolve(file);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        resolve(file);
+      };
+      img.src = objUrl;
+    });
+
   // Manejar cambio de foto en un recinto
-  const handleFotoRecinto = (id, file) => {
+  const handleFotoRecinto = async (id, file) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
       alert("Por favor seleccione un archivo de imagen válido (JPG, PNG, WEBP).");
       return;
     }
 
-    const previewUrl = URL.createObjectURL(file);
+    const archivoFinal = await comprimirImagenCliente(file);
+    const previewUrl = URL.createObjectURL(archivoFinal);
     setRecintosItems((prev) =>
       prev.map((item) => {
         if (item.id === id) {
           if (item.fotoPreview) URL.revokeObjectURL(item.fotoPreview);
-          return { ...item, foto: file, fotoPreview: previewUrl };
+          return { ...item, foto: archivoFinal, fotoPreview: previewUrl };
         }
         return item;
       })

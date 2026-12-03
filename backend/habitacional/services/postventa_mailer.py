@@ -260,43 +260,38 @@ def _enviar_correo_constructora(ticket):
     )
     email.attach_alternative(cuerpo_html, "text/html")
 
-    # Adjuntar fotografías si existen físicamente en disco y no exceden 15MB
+    # Adjuntar fotografías usando la API del storage (compatible con local, Cloudinary y S3/R2)
     if items:
         for idx, it in enumerate(items, 1):
             if it.foto:
-                try:
-                    ruta_archivo = it.foto.path
-                    if os.path.exists(ruta_archivo):
-                        tamano_mb = os.path.getsize(ruta_archivo) / (
-                            1024 * 1024
-                        )
-                        if tamano_mb <= 15:
-                            mime_type, _ = mimetypes.guess_type(ruta_archivo)
-                            mime_type = mime_type or "image/jpeg"
-                            with open(ruta_archivo, "rb") as f:
-                                nombre_seguro = f"Foto_{idx}_{it.recinto.replace(' ', '_').replace('/', '_')}.jpg"
-                                email.attach(
-                                    nombre_seguro, f.read(), mime_type
-                                )
-                except Exception as adj_err:
-                    logger.warning(
-                        f"[POSTVENTA MAILER] No fue posible adjuntar foto de item {it.id}: {adj_err}"
-                    )
+                nombre_seguro = f"Foto_{idx}_{it.recinto.replace(' ', '_').replace('/', '_')}.jpg"
+                _adjuntar_foto_correo(email, it.foto, nombre_seguro, f"item {it.id}")
     elif ticket.foto:
-        try:
-            ruta_archivo = ticket.foto.path
-            if os.path.exists(ruta_archivo):
-                with open(ruta_archivo, "rb") as f:
-                    email.attach("Foto_Dano.jpg", f.read(), "image/jpeg")
-        except Exception as adj_err:
-            logger.warning(
-                f"[POSTVENTA MAILER] No fue posible adjuntar foto principal: {adj_err}"
-            )
+        _adjuntar_foto_correo(email, ticket.foto, "Foto_Dano.jpg", "ticket principal")
 
     email.send(fail_silently=False)
     logger.info(
         f"[POSTVENTA MAILER] Correo para constructora enviado con éxito a {destinatario} para ticket {ticket.codigo}"
     )
+
+
+def _adjuntar_foto_correo(email, field_file, nombre_adjunto, etiqueta):
+    """
+    Lee los bytes de un FieldFile usando storage.open('rb') para funcionar
+    tanto en disco local como en almacenamiento remoto (Cloudinary / S3 / R2).
+    """
+    try:
+        with field_file.open("rb") as f:
+            contenido = f.read()
+        tamano_mb = len(contenido) / (1024 * 1024)
+        if tamano_mb <= 15 and contenido:
+            mime_type, _ = mimetypes.guess_type(getattr(field_file, "name", "") or nombre_adjunto)
+            mime_type = mime_type or "image/jpeg"
+            email.attach(nombre_adjunto, contenido, mime_type)
+    except Exception as adj_err:
+        logger.warning(
+            f"[POSTVENTA MAILER] No fue posible adjuntar foto de {etiqueta}: {adj_err}"
+        )
 
 
 def _enviar_comprobante_beneficiario(ticket):

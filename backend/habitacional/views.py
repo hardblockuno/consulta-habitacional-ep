@@ -587,14 +587,30 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def create(self, request, *args, **kwargs):
         import json
+        from django.core.files.base import ContentFile
+        from .services.image_optimizer import optimizar_imagen_postventa
 
         if hasattr(request.data, "dict"):
             data = request.data.dict()
         else:
             data = dict(request.data)
 
+        # Optimizar todas las fotografías entrantes antes de guardarlas (máx 1400px, JPEG progresivo)
+        fotos_optimizadas = {}
         for k, v in request.FILES.items():
-            data[k] = v
+            optimizada = optimizar_imagen_postventa(v)
+            fotos_optimizadas[k] = optimizada
+            data[k] = optimizada
+
+        def clonar_para_campo(archivo):
+            if not archivo:
+                return None
+            if hasattr(archivo, "seek"):
+                archivo.seek(0)
+            contenido = archivo.read()
+            if hasattr(archivo, "seek"):
+                archivo.seek(0)
+            return ContentFile(contenido, name=getattr(archivo, "name", "foto.jpg"))
 
         raw_items = data.get("items")
         parsed_items = []
@@ -622,11 +638,11 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
                 data["descripcion"] = "\n\n".join(descripciones_partes) or "Solicitud con múltiples recintos"
 
             if not data.get("foto"):
-                foto_0 = request.FILES.get("item_foto_0") or request.FILES.get(
+                foto_0 = fotos_optimizadas.get("item_foto_0") or fotos_optimizadas.get(
                     parsed_items[0].get("foto_key", "")
                 )
                 if foto_0:
-                    data["foto"] = foto_0
+                    data["foto"] = clonar_para_campo(foto_0)
 
         serializer = self.get_serializer(data=data)
         serializer.is_valid(raise_exception=True)
@@ -636,7 +652,7 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
         if parsed_items:
             for idx, it in enumerate(parsed_items):
                 foto_key = it.get("foto_key") or f"item_foto_{idx}"
-                item_foto = request.FILES.get(foto_key)
+                item_foto = clonar_para_campo(fotos_optimizadas.get(foto_key))
                 obs = (it.get("observaciones") or it.get("descripcion") or "").strip()
                 ItemTicketPostventa.objects.create(
                     ticket=ticket,
@@ -650,7 +666,7 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
                     ticket=ticket,
                     recinto=ticket.recinto or "General",
                     observaciones=ticket.descripcion or "",
-                    foto=ticket.foto,
+                    foto=clonar_para_campo(fotos_optimizadas.get("foto")) or ticket.foto,
                 )
 
         # Despachar notificación automática por correo a la constructora (y acuse al beneficiario)
