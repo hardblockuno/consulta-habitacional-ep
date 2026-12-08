@@ -1,12 +1,64 @@
+import base64
+import json
 import logging
 import mimetypes
 import os
 import threading
+import urllib.error
+import urllib.request
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
+
+
+def _enviar_via_resend_api(
+    remitente, destinatarios, asunto, cuerpo_texto, cuerpo_html, adjuntos=None
+):
+    """
+    Envía correo transaccional usando la API HTTPS de Resend (puerto 443),
+    compatible con Render Free donde los puertos SMTP salientes están bloqueados.
+    """
+    api_key = (getattr(settings, "RESEND_API_KEY", "") or os.getenv("RESEND_API_KEY", "")).strip()
+    if not api_key:
+        return False
+
+    payload = {
+        "from": remitente,
+        "to": destinatarios,
+        "subject": asunto,
+        "text": cuerpo_texto,
+        "html": cuerpo_html,
+    }
+    if adjuntos:
+        payload["attachments"] = [
+            {
+                "filename": nombre,
+                "content": base64.b64encode(contenido).decode("ascii"),
+            }
+            for nombre, contenido, _mime in adjuntos
+        ]
+
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=data,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "SIGEP-Postventa/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            if resp.status >= 400:
+                raise RuntimeError(f"Resend respondió HTTP {resp.status}")
+        return True
+    except urllib.error.HTTPError as err:
+        detalle = err.read().decode("utf-8", errors="ignore")
+        raise RuntimeError(f"Resend HTTP {err.code}: {detalle}") from err
 
 
 def despachar_comprobante_beneficiario_async(ticket_id):
@@ -300,26 +352,43 @@ def _enviar_correo_constructora(ticket, destinatario=None, comentario_ep="", pro
     remitente = getattr(
         settings,
         "DEFAULT_FROM_EMAIL",
-        "SIGEP Postventa <notificaciones@sigep.cl>",
+        "SIGEP Postventa <postventa@sigep.lat>",
     )
-    email = EmailMultiAlternatives(
-        subject=asunto,
-        body=cuerpo_texto,
-        from_email=remitente,
-        to=[destinatario],
-    )
-    email.attach_alternative(cuerpo_html, "text/html")
 
-    # Adjuntar fotografías usando la API del storage (compatible con local, Cloudinary y S3/R2)
+    adjuntos = []
+    # Recolectar fotografías usando la API del storage (compatible con local, Cloudinary y S3/R2)
     if items:
         for idx, it in enumerate(items, 1):
             if it.foto:
                 nombre_seguro = f"Foto_{idx}_{it.recinto.replace(' ', '_').replace('/', '_')}.jpg"
-                _adjuntar_foto_correo(email, it.foto, nombre_seguro, f"item {it.id}")
+                adj = _leer_foto_adjunto(it.foto, nombre_seguro, f"item {it.id}")
+                if adj:
+                    adjuntos.append(adj)
     elif ticket.foto:
-        _adjuntar_foto_correo(email, ticket.foto, "Foto_Dano.jpg", "ticket principal")
+        adj = _leer_foto_adjunto(ticket.foto, "Foto_Dano.jpg", "ticket principal")
+        if adj:
+            adjuntos.append(adj)
 
-    email.send(fail_silently=False)
+    enviado_resend = _enviar_via_resend_api(
+        remitente=remitente,
+        destinatarios=[destinatario],
+        asunto=asunto,
+        cuerpo_texto=cuerpo_texto,
+        cuerpo_html=cuerpo_html,
+        adjuntos=adjuntos,
+    )
+    if not enviado_resend:
+        email = EmailMultiAlternatives(
+            subject=asunto,
+            body=cuerpo_texto,
+            from_email=remitente,
+            to=[destinatario],
+        )
+        email.attach_alternative(cuerpo_html, "text/html")
+        for nombre_adj, contenido_adj, mime_adj in adjuntos:
+            email.attach(nombre_adj, contenido_adj, mime_adj)
+        email.send(fail_silently=False)
+
     logger.info(
         f"[POSTVENTA MAILER] Correo para constructora enviado con éxito a {destinatario} para ticket {ticket.codigo}"
     )
@@ -359,7 +428,7 @@ def enviar_ticket_a_constructora(ticket, destinatario=None, comentario_ep="", pr
     return correo_final
 
 
-def _adjuntar_foto_correo(email, field_file, nombre_adjunto, etiqueta):
+def _leer_foto_adjunto(field_file, nombre_adjunto, etiqueta):
     """
     Lee los bytes de un FieldFile usando storage.open('rb') para funcionar
     tanto en disco local como en almacenamiento remoto (Cloudinary / S3 / R2).
@@ -371,11 +440,21 @@ def _adjuntar_foto_correo(email, field_file, nombre_adjunto, etiqueta):
         if tamano_mb <= 15 and contenido:
             mime_type, _ = mimetypes.guess_type(getattr(field_file, "name", "") or nombre_adjunto)
             mime_type = mime_type or "image/jpeg"
-            email.attach(nombre_adjunto, contenido, mime_type)
+            return (nombre_adjunto, contenido, mime_type)
     except Exception as adj_err:
         logger.warning(
             f"[POSTVENTA MAILER] No fue posible adjuntar foto de {etiqueta}: {adj_err}"
         )
+    return None
+
+
+def _adjuntar_foto_correo(email, field_file, nombre_adjunto, etiqueta):
+    """
+    Helper de compatibilidad para adjuntar directamente a EmailMultiAlternatives.
+    """
+    adj = _leer_foto_adjunto(field_file, nombre_adjunto, etiqueta)
+    if adj:
+        email.attach(*adj)
 
 
 def _enviar_comprobante_beneficiario(ticket):
@@ -435,16 +514,24 @@ Entidad Patrocinante Habitacional
     remitente = getattr(
         settings,
         "DEFAULT_FROM_EMAIL",
-        "SIGEP Postventa <notificaciones@sigep.cl>",
+        "SIGEP Postventa <postventa@sigep.lat>",
     )
-    email = EmailMultiAlternatives(
-        subject=asunto,
-        body=cuerpo_texto,
-        from_email=remitente,
-        to=[ticket.email.strip()],
+    enviado_resend = _enviar_via_resend_api(
+        remitente=remitente,
+        destinatarios=[ticket.email.strip()],
+        asunto=asunto,
+        cuerpo_texto=cuerpo_texto,
+        cuerpo_html=cuerpo_html,
     )
-    email.attach_alternative(cuerpo_html, "text/html")
-    email.send(fail_silently=False)
+    if not enviado_resend:
+        email = EmailMultiAlternatives(
+            subject=asunto,
+            body=cuerpo_texto,
+            from_email=remitente,
+            to=[ticket.email.strip()],
+        )
+        email.attach_alternative(cuerpo_html, "text/html")
+        email.send(fail_silently=False)
     logger.info(
         f"[POSTVENTA MAILER] Comprobante enviado a beneficiario {ticket.email} para ticket {ticket.codigo}"
     )

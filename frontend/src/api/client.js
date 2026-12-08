@@ -38,7 +38,7 @@ export function getApiBaseUrl() {
   }
   if (typeof window !== "undefined") {
     const host = window.location.hostname;
-    if (host.includes("onrender.com") || host.includes("github.io")) {
+    if (host.includes("onrender.com") || host.includes("github.io") || host.includes("sigep.lat")) {
       return "https://consulta-habitacional-api.onrender.com/api";
     }
   }

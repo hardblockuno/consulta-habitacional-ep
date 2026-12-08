@@ -382,3 +382,31 @@ class TicketPostventaAPITests(TestCase):
         resp = self.client.get("/api/health/")
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.data.get("status") if hasattr(resp, "data") else resp.json().get("status"), "ok")
+
+    def test_envio_via_resend_http_api_con_adjunto(self):
+        import json
+        from unittest.mock import MagicMock, patch
+        from django.test import override_settings
+        from habitacional.services.postventa_mailer import _enviar_via_resend_api
+
+        fake_resp = MagicMock()
+        fake_resp.status = 200
+        fake_resp.__enter__.return_value = fake_resp
+
+        with override_settings(RESEND_API_KEY="re_test_123456"):
+            with patch("urllib.request.urlopen", return_value=fake_resp) as mock_url:
+                ok = _enviar_via_resend_api(
+                    remitente="SIGEP Postventa <postventa@sigep.lat>",
+                    destinatarios=["constructora@empresa.cl"],
+                    asunto="Postventa PV-2026-0001",
+                    cuerpo_texto="Detalle",
+                    cuerpo_html="<p>Detalle</p>",
+                    adjuntos=[("Foto_1_Bano.jpg", b"jpeg-bytes", "image/jpeg")],
+                )
+                self.assertTrue(ok)
+                req_obj = mock_url.call_args[0][0]
+                self.assertEqual(req_obj.full_url, "https://api.resend.com/emails")
+                body = json.loads(req_obj.data.decode("utf-8"))
+                self.assertEqual(body["to"], ["constructora@empresa.cl"])
+                self.assertEqual(len(body["attachments"]), 1)
+                self.assertEqual(body["attachments"][0]["filename"], "Foto_1_Bano.jpg")
