@@ -1,0 +1,20 @@
+SIGEP · CONECTOR CHROME RUKAN SALDOS UF
+=======================================
+
+Instalación única en Google Chrome (toma 20 segundos):
+
+1. Extrae este archivo ZIP en una carpeta fija de tu computador
+   (por ejemplo: Documentos\sigep-rukan-conector).
+2. En Google Chrome, escribe en la barra de direcciones:
+   chrome://extensions
+3. Activa el interruptor "Modo de desarrollador" (esquina superior derecha).
+4. Haz clic en "Cargar descomprimida" y selecciona la carpeta extraída
+   "sigep-rukan-conector" (donde está el archivo manifest.json).
+
+Listo. Vuelve a https://sigep.lat/admin-rukan-ahorro y el indicador superior
+mostrará "Conector activo" de forma automática.
+
+Notas de seguridad:
+- No almacena usuario ni contraseña de RUKAN/MINVU.
+- No evade CAPTCHA ni controles de acceso; si aparece verificación humana, detiene el lote.
+- Solo acepta comandos originados desde tu sesión abierta de SIGEP.

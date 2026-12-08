@@ -7,6 +7,8 @@ from .models import (
     Comite,
     Documento,
     ImportacionExcel,
+    ItemLoteRukanAhorro,
+    LoteRukanAhorro,
     Observacion,
     Persona,
     Postulacion,
@@ -50,3 +52,5 @@ admin.site.register(Documento)
 admin.site.register(Observacion)
 admin.site.register(Alerta)
 admin.site.register(ImportacionExcel)
+admin.site.register(LoteRukanAhorro)
+admin.site.register(ItemLoteRukanAhorro)

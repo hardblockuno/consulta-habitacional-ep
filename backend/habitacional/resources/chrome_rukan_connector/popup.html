@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SIGEP · Conector RUKAN</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="eyebrow">SIGEP · PLAN SOCIAL</div>
+      <h1 class="title">Conector RUKAN Saldos UF</h1>
+    </header>
+
+    <section class="status-card" aria-live="polite">
+      <div class="status-row">
+        <span id="dot-rukan" class="dot dot-neutral"></span>
+        <span id="label-rukan" class="status-text">Verificando pestaña RUKAN...</span>
+      </div>
+      <div id="detail-rukan" class="status-meta"></div>
+    </section>
+
+    <div class="actions">
+      <button id="btn-open-sigep" type="button" class="btn btn-primary">
+        Abrir módulo en SIGEP
+      </button>
+      <div class="actions-grid">
+        <button id="btn-open-login" type="button" class="btn btn-secondary">
+          Abrir RUKAN
+        </button>
+        <button id="btn-go-consulta" type="button" class="btn btn-secondary">
+          Ir a Consulta Ahorro
+        </button>
+      </div>
+    </div>
+
+    <footer class="footer">
+      <span>v1.0.0 · Uso exclusivo Administración SIGEP</span>
+    </footer>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

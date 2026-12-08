@@ -30,6 +30,10 @@ from .views_ecobarrios import (
     EcobarriosPlantillaModeloAPIView,
     EcobarriosRedactarAT6IAAPIView,
 )
+from .views_rukan_ahorro import (
+    DescargarConectorChromeRukanAPIView,
+    LoteRukanAhorroViewSet,
+)
 
 router = DefaultRouter()
 router.register("comites", ComiteViewSet, basename="comites")
@@ -39,6 +43,7 @@ router.register("postventa/tickets", TicketPostventaViewSet, basename="postventa
 router.register("postventa/constructoras", CorreoConstructoraViewSet, basename="postventa-constructoras")
 router.register("auth/usuarios", UsuariosGestionViewSet, basename="auth-usuarios")
 router.register("feedback", SugerenciaFeedbackViewSet, basename="feedback")
+router.register("admin/rukan-ahorro/lotes", LoteRukanAhorroViewSet, basename="admin-rukan-ahorro-lotes")
 
 urlpatterns = [
     path("", include(router.urls)),
@@ -69,4 +74,10 @@ urlpatterns = [
     path("ecobarrios/documento-individual/", EcobarriosDocumentoIndividualAPIView.as_view(), name="ecobarrios-documento-individual"),
     path("ecobarrios/plantilla-modelo/", EcobarriosPlantillaModeloAPIView.as_view(), name="ecobarrios-plantilla-modelo"),
     path("ecobarrios/redactar-at6-ia/", EcobarriosRedactarAT6IAAPIView.as_view(), name="ecobarrios-redactar-at6-ia"),
+    # Módulo Exclusivo Admin: Consulta RUKAN Saldos UF
+    path(
+        "admin/rukan-ahorro/conector-chrome/",
+        DescargarConectorChromeRukanAPIView.as_view(),
+        name="admin-rukan-conector-chrome",
+    ),
 ]

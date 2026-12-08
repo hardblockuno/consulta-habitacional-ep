@@ -2,6 +2,7 @@ import {
   BarChart3,
   Bell,
   Building2,
+  Coins,
   Database,
   HardHat,
   LineChart,
@@ -32,6 +33,7 @@ function getNavSectionsForUser(user) {
         title: "ADMINISTRACIÓN",
         items: [
           { to: "/admin-soporte", label: "Admin y Soporte", icon: ShieldCheck, primary: true },
+          { to: "/admin-rukan-ahorro", label: "RUKAN Saldos UF", icon: Coins },
         ],
       },
       {

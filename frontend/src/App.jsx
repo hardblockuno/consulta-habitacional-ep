@@ -9,6 +9,7 @@ import { useAuth } from "./context/AuthContext.jsx";
 const Login = lazy(() => import("./pages/Login.jsx"));
 const PortalPostventaPublico = lazy(() => import("./pages/PortalPostventaPublico.jsx"));
 const AdminSoporte = lazy(() => import("./pages/AdminSoporte.jsx"));
+const AdminRukanAhorro = lazy(() => import("./pages/AdminRukanAhorro.jsx"));
 const Alertas = lazy(() => import("./pages/Alertas.jsx"));
 const AreaTecnica = lazy(() => import("./pages/AreaTecnica.jsx"));
 const BasesDatos = lazy(() => import("./pages/BasesDatos.jsx"));
@@ -52,6 +53,7 @@ export default function App() {
             {/* PANEL EXCLUSIVO: Administrador / Soporte Técnico (Dev) */}
             <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
               <Route path="/admin-soporte" element={<AdminSoporte />} />
+              <Route path="/admin-rukan-ahorro" element={<AdminRukanAhorro />} />
             </Route>
 
             {/* PANEL EXCLUSIVO: Coordinador General / Gerencia */}

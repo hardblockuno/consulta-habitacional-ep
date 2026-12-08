@@ -1,0 +1,56 @@
+{
+  "manifest_version": 3,
+  "name": "SIGEP · Conector RUKAN Saldos UF",
+  "short_name": "SIGEP RUKAN",
+  "version": "1.0.0",
+  "description": "Conector oficial de administración SIGEP (Plan Social) para consulta asistida de Saldos UF en RUKAN.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "SIGEP · Conector RUKAN Saldos UF",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "permissions": [
+    "tabs",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://rukan.minvu.cl/*",
+    "https://rukan.minvu.cl/*",
+    "https://authpssim.minvu.cl/*",
+    "http://*.minvu.cl/*",
+    "https://*.minvu.cl/*",
+    "https://sigep.lat/*",
+    "https://www.sigep.lat/*",
+    "https://consulta-habitacional-web.onrender.com/*",
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://sigep.lat/*",
+        "https://www.sigep.lat/*",
+        "https://consulta-habitacional-web.onrender.com/*",
+        "http://localhost:*/*",
+        "http://127.0.0.1:*/*"
+      ],
+      "js": [
+        "sigep-bridge.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

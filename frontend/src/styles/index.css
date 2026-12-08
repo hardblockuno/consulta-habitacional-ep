@@ -78,3 +78,37 @@ textarea {
 .tnum {
   font-variant-numeric: tabular-nums;
 }
+
+/* Barra de progreso semántica nativa (<progress>) estilizada según Modern Web Guidance */
+progress.sigep-progress {
+  --progress-bar-radius: 9999px;
+  --progress-bar-track: #e4e4e7;
+  --progress-bar-fill: #18181b;
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  inline-size: 100%;
+  block-size: 6px;
+  border-radius: var(--progress-bar-radius);
+  background: var(--progress-bar-track);
+}
+
+progress.sigep-progress.sigep-progress-done {
+  --progress-bar-fill: #10b981;
+}
+
+progress.sigep-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+progress.sigep-progress::-webkit-progress-value {
+  background: var(--progress-bar-fill);
+  border-radius: var(--progress-bar-radius);
+  transition: inline-size 0.25s ease;
+}
+
+progress.sigep-progress::-moz-progress-bar {
+  background: var(--progress-bar-fill);
+  border-radius: var(--progress-bar-radius);
+  transition: inline-size 0.25s ease;
+}

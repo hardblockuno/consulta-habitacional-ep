@@ -549,3 +549,159 @@ class SugerenciaFeedback(TimeStampedModel):
     def __str__(self):
         return f"[{self.modulo}] {self.get_tipo_display()} - {self.nombre_autor or 'Anónimo'}"
 
+
+class LoteRukanAhorro(TimeStampedModel):
+    ORIGEN_ARCHIVO = "archivo"
+    ORIGEN_COMITE = "comite"
+    ORIGEN_MANUAL = "manual"
+    ORIGEN_CHOICES = [
+        (ORIGEN_ARCHIVO, "Archivo Excel/CSV"),
+        (ORIGEN_COMITE, "Comité SIGEP"),
+        (ORIGEN_MANUAL, "Ingreso Manual"),
+    ]
+
+    ESTADO_PENDIENTE = "pendiente"
+    ESTADO_EN_EJECUCION = "en_ejecucion"
+    ESTADO_PAUSADO = "pausado"
+    ESTADO_COMPLETADO = "completado"
+    ESTADO_SINCRONIZADO = "sincronizado"
+    ESTADO_CHOICES = [
+        (ESTADO_PENDIENTE, "Pendiente"),
+        (ESTADO_EN_EJECUCION, "En ejecución"),
+        (ESTADO_PAUSADO, "Pausado"),
+        (ESTADO_COMPLETADO, "Completado"),
+        (ESTADO_SINCRONIZADO, "Sincronizado con SIGEP"),
+    ]
+
+    nombre = models.CharField(max_length=255)
+    origen = models.CharField(max_length=20, choices=ORIGEN_CHOICES, default=ORIGEN_ARCHIVO)
+    comite = models.ForeignKey(
+        Comite,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="lotes_rukan_ahorro",
+    )
+    creado_por = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="lotes_rukan_ahorro",
+    )
+    estado = models.CharField(
+        max_length=24,
+        choices=ESTADO_CHOICES,
+        default=ESTADO_PENDIENTE,
+        db_index=True,
+    )
+    total_registros = models.PositiveIntegerField(default=0)
+    total_validos = models.PositiveIntegerField(default=0)
+    total_procesados = models.PositiveIntegerField(default=0)
+    total_ok = models.PositiveIntegerField(default=0)
+    total_errores = models.PositiveIntegerField(default=0)
+    sincronizado_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-creado_en"]
+
+    def __str__(self):
+        return f"Lote RUKAN #{self.id} · {self.nombre}"
+
+    def recalcular_contadores(self, estado_forzado=None):
+        qs = self.items.all()
+        total = qs.count()
+        validos = qs.filter(valido=True).count()
+        ok = qs.filter(estado=ItemLoteRukanAhorro.ESTADO_OK).count()
+        sin_res = qs.filter(estado=ItemLoteRukanAhorro.ESTADO_SIN_RESULTADO).count()
+        err = qs.filter(estado=ItemLoteRukanAhorro.ESTADO_ERROR).count()
+        pendientes_validos = qs.filter(
+            valido=True,
+            estado=ItemLoteRukanAhorro.ESTADO_PENDIENTE,
+        ).count()
+
+        self.total_registros = total
+        self.total_validos = validos
+        self.total_procesados = ok + sin_res + err
+        self.total_ok = ok
+        self.total_errores = err + sin_res
+
+        if estado_forzado in dict(self.ESTADO_CHOICES):
+            self.estado = estado_forzado
+        elif self.estado != self.ESTADO_SINCRONIZADO:
+            if validos > 0 and pendientes_validos == 0:
+                self.estado = self.ESTADO_COMPLETADO
+            elif self.total_procesados > 0 and pendientes_validos > 0:
+                self.estado = self.ESTADO_PAUSADO
+            else:
+                self.estado = self.ESTADO_PENDIENTE
+
+        self.save(
+            update_fields=[
+                "total_registros",
+                "total_validos",
+                "total_procesados",
+                "total_ok",
+                "total_errores",
+                "estado",
+                "actualizado_en",
+            ]
+        )
+
+
+class ItemLoteRukanAhorro(TimeStampedModel):
+    ESTADO_PENDIENTE = "pendiente"
+    ESTADO_OMITIDO = "omitido"
+    ESTADO_OK = "ok"
+    ESTADO_SIN_RESULTADO = "sin_resultado_detectado"
+    ESTADO_ERROR = "error"
+    ESTADO_CHOICES = [
+        (ESTADO_PENDIENTE, "Pendiente"),
+        (ESTADO_OMITIDO, "Omitido"),
+        (ESTADO_OK, "OK"),
+        (ESTADO_SIN_RESULTADO, "Sin resultado"),
+        (ESTADO_ERROR, "Error"),
+    ]
+
+    lote = models.ForeignKey(
+        LoteRukanAhorro,
+        related_name="items",
+        on_delete=models.CASCADE,
+    )
+    persona = models.ForeignKey(
+        Persona,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="consultas_rukan_ahorro",
+    )
+    fila_nomina = models.PositiveIntegerField(default=1)
+    nombre_socio = models.CharField(max_length=255, blank=True)
+    rut_original = models.CharField(max_length=40, blank=True)
+    rut_cuerpo = models.CharField(max_length=16, blank=True)
+    dv = models.CharField(max_length=4, blank=True)
+    rut_normalizado = models.CharField(max_length=20, db_index=True)
+    cuenta_ahorro = models.CharField(max_length=60, blank=True)
+    valido = models.BooleanField(default=True)
+    saldo_uf_mes = models.CharField(max_length=40, blank=True)
+    saldo_uf_dia = models.CharField(max_length=40, blank=True)
+    estado = models.CharField(
+        max_length=32,
+        choices=ESTADO_CHOICES,
+        default=ESTADO_PENDIENTE,
+        db_index=True,
+    )
+    error = models.TextField(blank=True)
+    consultado_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["fila_nomina", "id"]
+        indexes = [
+            models.Index(fields=["lote", "estado"], name="idx_rukan_item_lote_est"),
+            models.Index(fields=["lote", "fila_nomina"], name="idx_rukan_item_lote_fila"),
+        ]
+
+    def __str__(self):
+        return f"{self.rut_normalizado} · {self.cuenta_ahorro} ({self.estado})"
+
+

@@ -13,6 +13,8 @@ from .models import (
     TicketPostventa,
     ItemTicketPostventa,
     SugerenciaFeedback,
+    LoteRukanAhorro,
+    ItemLoteRukanAhorro,
     Observacion,
     Persona,
     Postulacion,
@@ -504,3 +506,63 @@ class SugerenciaFeedbackSerializer(serializers.ModelSerializer):
             "creado_en",
             "actualizado_en",
         ]
+
+
+class ItemLoteRukanAhorroSerializer(serializers.ModelSerializer):
+    estado_display = serializers.CharField(source="get_estado_display", read_only=True)
+
+    class Meta:
+        model = ItemLoteRukanAhorro
+        fields = [
+            "id",
+            "fila_nomina",
+            "persona",
+            "nombre_socio",
+            "rut_original",
+            "rut_cuerpo",
+            "dv",
+            "rut_normalizado",
+            "cuenta_ahorro",
+            "valido",
+            "saldo_uf_mes",
+            "saldo_uf_dia",
+            "estado",
+            "estado_display",
+            "error",
+            "consultado_en",
+        ]
+
+
+class LoteRukanAhorroListSerializer(serializers.ModelSerializer):
+    origen_display = serializers.CharField(source="get_origen_display", read_only=True)
+    estado_display = serializers.CharField(source="get_estado_display", read_only=True)
+    comite_nombre = serializers.CharField(source="comite.nombre", read_only=True, default="")
+
+    class Meta:
+        model = LoteRukanAhorro
+        fields = [
+            "id",
+            "nombre",
+            "origen",
+            "origen_display",
+            "comite",
+            "comite_nombre",
+            "estado",
+            "estado_display",
+            "total_registros",
+            "total_validos",
+            "total_procesados",
+            "total_ok",
+            "total_errores",
+            "sincronizado_en",
+            "creado_en",
+            "actualizado_en",
+        ]
+
+
+class LoteRukanAhorroDetailSerializer(LoteRukanAhorroListSerializer):
+    items = ItemLoteRukanAhorroSerializer(many=True, read_only=True)
+
+    class Meta(LoteRukanAhorroListSerializer.Meta):
+        fields = LoteRukanAhorroListSerializer.Meta.fields + ["items"]
+
