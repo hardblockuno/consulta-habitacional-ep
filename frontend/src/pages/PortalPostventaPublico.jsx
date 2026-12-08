@@ -62,10 +62,10 @@ export default function PortalPostventaPublico() {
             />
             <div className="min-w-0">
               <p className="text-[11px] font-semibold tracking-wide uppercase text-[#1e3a5f]">
-                SIGEP · Entidad Patrocinante
+                SIGEP · Plan Social
               </p>
               <h1 className="text-base sm:text-lg font-semibold tracking-tight text-slate-900 leading-snug">
-                Atención de Postventa Habitacional
+                Atención Postventa
               </h1>
             </div>
           </div>
