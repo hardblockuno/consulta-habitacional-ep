@@ -20,6 +20,7 @@ from .models import (
     Alerta,
     CaracterizacionSocial,
     Comite,
+    CorreoConstructora,
     Documento,
     ImportacionExcel,
     PerfilUsuario,
@@ -31,6 +32,7 @@ from .models import (
 from .serializers import (
     AlertaSerializer,
     ComiteSerializer,
+    CorreoConstructoraSerializer,
     ImportacionExcelSerializer,
     PerfilUsuarioSerializer,
     PersonaDetailSerializer,
@@ -862,6 +864,23 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
             "pendientes_despacho": pendientes_despacho,
             "despachados": despachados,
         })
+
+
+class CorreoConstructoraViewSet(viewsets.ModelViewSet):
+    queryset = CorreoConstructora.objects.all()
+    serializer_class = CorreoConstructoraSerializer
+    pagination_class = None
+
+    def get_permissions(self):
+        if self.action in {"list", "retrieve"}:
+            return [permissions.IsAuthenticated()]
+        return [IsAdminOrDev()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        if self.request.query_params.get("todos") == "1":
+            return qs
+        return qs.filter(activo=True)
 
 
 class IsAdminOrDev(permissions.BasePermission):

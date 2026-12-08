@@ -4,6 +4,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     AlertaViewSet,
     ComiteViewSet,
+    CorreoConstructoraViewSet,
     DashboardCoordinacionAPIView,
     DashboardResumenAPIView,
     ExtraerAhorroNominaAPIView,
@@ -35,6 +36,7 @@ router.register("comites", ComiteViewSet, basename="comites")
 router.register("personas", PersonaViewSet, basename="personas")
 router.register("alertas", AlertaViewSet, basename="alertas")
 router.register("postventa/tickets", TicketPostventaViewSet, basename="postventa-tickets")
+router.register("postventa/constructoras", CorreoConstructoraViewSet, basename="postventa-constructoras")
 router.register("auth/usuarios", UsuariosGestionViewSet, basename="auth-usuarios")
 router.register("feedback", SugerenciaFeedbackViewSet, basename="feedback")
 

@@ -6,6 +6,7 @@ from .models import (
     Alerta,
     CaracterizacionSocial,
     Comite,
+    CorreoConstructora,
     Documento,
     ImportacionExcel,
     PerfilUsuario,
@@ -284,6 +285,16 @@ class ItemTicketPostventaSerializer(serializers.ModelSerializer):
             "creado_en",
         ]
         read_only_fields = ["id", "creado_en"]
+
+
+class CorreoConstructoraSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CorreoConstructora
+        fields = ["id", "nombre", "email", "activo", "creado_en"]
+        read_only_fields = ["id", "creado_en"]
+
+    def validate_email(self, value):
+        return value.strip().lower()
 
 
 class TicketPostventaSerializer(serializers.ModelSerializer):

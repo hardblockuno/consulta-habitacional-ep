@@ -448,6 +448,18 @@ class ItemTicketPostventa(TimeStampedModel):
         return f"{self.ticket.codigo} - {self.recinto}"
 
 
+class CorreoConstructora(TimeStampedModel):
+    nombre = models.CharField(max_length=150)
+    email = models.EmailField(max_length=254, unique=True)
+    activo = models.BooleanField(default=True, db_index=True)
+
+    class Meta:
+        ordering = ["nombre", "email"]
+
+    def __str__(self):
+        return f"{self.nombre} <{self.email}>"
+
+
 class PerfilUsuario(TimeStampedModel):
     ROL_ADMIN = "admin"
     ROL_COORDINADOR = "coordinador"

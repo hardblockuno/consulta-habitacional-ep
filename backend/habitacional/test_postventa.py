@@ -410,3 +410,39 @@ class TicketPostventaAPITests(TestCase):
                 self.assertEqual(body["to"], ["constructora@empresa.cl"])
                 self.assertEqual(len(body["attachments"]), 1)
                 self.assertEqual(body["attachments"][0]["filename"], "Foto_1_Bano.jpg")
+
+    def test_directorio_correos_constructora_admin(self):
+        from django.contrib.auth.models import User
+        from rest_framework.authtoken.models import Token
+
+        admin = User.objects.create_superuser(username="adm@ep.cl", email="adm@ep.cl", password="Password123!")
+        admin_token, _ = Token.objects.get_or_create(user=admin)
+
+        normal = User.objects.create_user(username="tec@ep.cl", email="tec@ep.cl", password="Password123!")
+        normal_token, _ = Token.objects.get_or_create(user=normal)
+
+        # Un técnico no puede crear correos de constructora
+        resp_forb = self.client.post(
+            "/api/postventa/constructoras/",
+            {"nombre": "Constructora A", "email": "a@const.cl"},
+            HTTP_AUTHORIZATION=f"Token {normal_token.key}",
+            format="json",
+        )
+        self.assertEqual(resp_forb.status_code, status.HTTP_403_FORBIDDEN)
+
+        # El administrador sí puede crear y eliminar, y el técnico puede listar
+        resp_ok = self.client.post(
+            "/api/postventa/constructoras/",
+            {"nombre": "Constructora Sur", "email": "postventa@sur.cl"},
+            HTTP_AUTHORIZATION=f"Token {admin_token.key}",
+            format="json",
+        )
+        self.assertEqual(resp_ok.status_code, status.HTTP_201_CREATED)
+
+        resp_list = self.client.get(
+            "/api/postventa/constructoras/",
+            HTTP_AUTHORIZATION=f"Token {normal_token.key}",
+        )
+        self.assertEqual(resp_list.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(resp_list.data), 1)
+        self.assertEqual(resp_list.data[0]["email"], "postventa@sur.cl")

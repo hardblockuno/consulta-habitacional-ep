@@ -25,6 +25,8 @@ import { ErrorState, LoadingState } from "../components/StateViews.jsx";
 export default function AdminSoporte() {
   const [diagnostico, setDiagnostico] = useState(null);
   const [usuarios, setUsuarios] = useState([]);
+  const [constructoras, setConstructoras] = useState([]);
+  const [nuevaConstructora, setNuevaConstructora] = useState({ nombre: "", email: "" });
   const [sugerencias, setSugerencias] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -51,11 +53,13 @@ export default function AdminSoporte() {
       api.get("/auth/diagnostico/"),
       api.get("/auth/usuarios/"),
       api.get("/feedback/"),
+      api.get("/postventa/constructoras/?todos=1"),
     ])
-      .then(([diagRes, usersRes, sugRes]) => {
+      .then(([diagRes, usersRes, sugRes, constRes]) => {
         setDiagnostico(diagRes.data);
         setUsuarios(usersRes.data?.results || usersRes.data || []);
         setSugerencias(sugRes.data?.results || sugRes.data || []);
+        setConstructoras(constRes.data?.results || constRes.data || []);
         setError("");
       })
       .catch(() => {
@@ -173,6 +177,35 @@ export default function AdminSoporte() {
       mostrarFeedback("Estado de sugerencia actualizado.");
     } catch {
       alert("No fue posible actualizar la sugerencia.");
+    }
+  }
+
+  async function handleAgregarConstructora(e) {
+    e.preventDefault();
+    if (!nuevaConstructora.nombre.trim() || !nuevaConstructora.email.trim()) return;
+    try {
+      const res = await api.post("/postventa/constructoras/", {
+        nombre: nuevaConstructora.nombre.trim(),
+        email: nuevaConstructora.email.trim(),
+        activo: true,
+      });
+      setConstructoras((prev) => [...prev, res.data]);
+      setNuevaConstructora({ nombre: "", email: "" });
+      mostrarFeedback("Correo de constructora agregado.");
+    } catch (err) {
+      const data = err.response?.data;
+      alert(data?.email?.[0] || data?.detail || "No fue posible agregar el correo de constructora.");
+    }
+  }
+
+  async function handleEliminarConstructora(c) {
+    if (!window.confirm(`¿Eliminar a "${c.nombre}" (${c.email}) de la lista de constructoras?`)) return;
+    try {
+      await api.delete(`/postventa/constructoras/${c.id}/`);
+      setConstructoras((prev) => prev.filter((item) => item.id !== c.id));
+      mostrarFeedback("Correo de constructora eliminado.");
+    } catch {
+      alert("No fue posible eliminar el correo de constructora.");
     }
   }
 
@@ -382,6 +415,59 @@ export default function AdminSoporte() {
             </tbody>
           </table>
         </div>
+      </Section>
+
+      {/* Directorio de Correos de Constructoras para Postventa */}
+      <Section title="Correos de Constructoras (Postventa)">
+        <form onSubmit={handleAgregarConstructora} className="mb-3 flex flex-col gap-2 sm:flex-row">
+          <input
+            type="text"
+            required
+            placeholder="Nombre constructora (ej: Constructora Sur)"
+            value={nuevaConstructora.nombre}
+            onChange={(e) => setNuevaConstructora({ ...nuevaConstructora, nombre: e.target.value })}
+            className="h-9 flex-1 rounded-md border border-slate-200 px-2.5 text-xs text-slate-900 focus:border-slate-400 focus:outline-none"
+          />
+          <input
+            type="email"
+            required
+            placeholder="postventa@constructora.cl"
+            value={nuevaConstructora.email}
+            onChange={(e) => setNuevaConstructora({ ...nuevaConstructora, email: e.target.value })}
+            className="h-9 flex-1 rounded-md border border-slate-200 px-2.5 text-xs text-slate-900 focus:border-slate-400 focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="h-9 rounded-md bg-slate-900 px-3.5 text-xs font-medium text-white hover:bg-slate-800 transition"
+          >
+            Agregar correo
+          </button>
+        </form>
+
+        {constructoras.length === 0 ? (
+          <p className="text-xs text-slate-500 py-2">
+            No hay correos de constructora registrados aún.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-md">
+            {constructoras.map((c) => (
+              <div key={c.id} className="flex items-center justify-between px-3 py-2 text-xs">
+                <div>
+                  <span className="font-medium text-slate-900">{c.nombre}</span>
+                  <span className="ml-2 font-mono text-slate-500">{c.email}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleEliminarConstructora(c)}
+                  className="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50"
+                >
+                  <Trash2 size={12} />
+                  Eliminar
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </Section>
 
       {/* Buzón de Sugerencias y Experiencias de Usuario */}

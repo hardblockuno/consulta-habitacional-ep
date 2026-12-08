@@ -89,7 +89,15 @@ function BandejaEP() {
   const [filtroUrgencia, setFiltroUrgencia] = useState("");
   const [filtroDespacho, setFiltroDespacho] = useState("");
   const [busqueda, setBusqueda] = useState("");
+  const [constructoras, setConstructoras] = useState([]);
   const [ticketSeleccionado, setTicketSeleccionado] = useState(null);
+
+  useEffect(() => {
+    api
+      .get("/postventa/constructoras/")
+      .then((res) => setConstructoras(listFromResponse(res.data)))
+      .catch(() => {});
+  }, []);
 
   const cargarDatos = async (paginaObjetivo = pagina, busquedaOverride = null) => {
     setLoading(true);
@@ -527,6 +535,7 @@ function BandejaEP() {
       {ticketSeleccionado && (
         <ModalGestionTicket
           ticket={ticketSeleccionado}
+          constructoras={constructoras}
           onClose={() => setTicketSeleccionado(null)}
           onGuardado={(ticketActualizado) => {
             setTickets((prev) =>
@@ -546,7 +555,7 @@ function BandejaEP() {
   );
 }
 
-function ModalGestionTicket({ ticket, onClose, onGuardado, onEliminado }) {
+function ModalGestionTicket({ ticket, constructoras = [], onClose, onGuardado, onEliminado }) {
   const [estado, setEstado] = useState(ticket.estado || "recibida");
   const [urgencia, setUrgencia] = useState(ticket.urgencia || "normal");
   const [respuesta, setRespuesta] = useState(ticket.respuesta_tecnica || "");
@@ -557,6 +566,7 @@ function ModalGestionTicket({ ticket, onClose, onGuardado, onEliminado }) {
   const [correoConstructora, setCorreoConstructora] = useState(
     ticket.correo_constructora_destino || ""
   );
+  const [modoCorreoManual, setModoCorreoManual] = useState(false);
   const [comentarioDespacho, setComentarioDespacho] = useState("");
   const [mensajeExito, setMensajeExito] = useState("");
   const [errorDespacho, setErrorDespacho] = useState("");
@@ -860,16 +870,40 @@ function ModalGestionTicket({ ticket, onClose, onGuardado, onEliminado }) {
               <div className="space-y-2">
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600">
-                    Correo constructora (opcional)
+                    Correo constructora
                   </label>
-                  <input
-                    type="email"
-                    inputMode="email"
-                    placeholder="Predeterminado del sistema"
-                    value={correoConstructora}
-                    onChange={(e) => setCorreoConstructora(e.target.value)}
+                  <select
+                    value={modoCorreoManual ? "__manual__" : correoConstructora}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === "__manual__") {
+                        setModoCorreoManual(true);
+                        setCorreoConstructora("");
+                      } else {
+                        setModoCorreoManual(false);
+                        setCorreoConstructora(val);
+                      }
+                    }}
                     className="mt-1 min-h-[42px] sm:min-h-[34px] w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-base sm:text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
-                  />
+                  >
+                    <option value="">Predeterminado del sistema</option>
+                    {constructoras.map((c) => (
+                      <option key={c.id} value={c.email}>
+                        {c.nombre} ({c.email})
+                      </option>
+                    ))}
+                    <option value="__manual__">Otro correo manual...</option>
+                  </select>
+                  {modoCorreoManual && (
+                    <input
+                      type="email"
+                      inputMode="email"
+                      placeholder="correo@constructora.cl"
+                      value={correoConstructora}
+                      onChange={(e) => setCorreoConstructora(e.target.value)}
+                      className="mt-1.5 min-h-[42px] sm:min-h-[34px] w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-base sm:text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                    />
+                  )}
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600">
