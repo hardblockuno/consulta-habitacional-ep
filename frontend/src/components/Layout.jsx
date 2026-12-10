@@ -34,6 +34,7 @@ function getNavSectionsForUser(user) {
         items: [
           { to: "/admin-soporte", label: "Admin y Soporte", icon: ShieldCheck, primary: true },
           { to: "/admin-rukan-ahorro", label: "RUKAN Saldos UF", icon: Coins },
+          { to: "/admin-proyectos-ejecucion", label: "Proyectos en Ejecución", icon: HardHat },
         ],
       },
       {

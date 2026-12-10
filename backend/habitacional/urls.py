@@ -34,6 +34,12 @@ from .views_rukan_ahorro import (
     DescargarConectorChromeRukanAPIView,
     LoteRukanAhorroViewSet,
 )
+from .views_proyectos_ejecucion import (
+    ActividadCalendarioProyectoViewSet,
+    DocumentoProyectoEjecucionViewSet,
+    HitoProyectoEjecucionViewSet,
+    ProyectoEnEjecucionViewSet,
+)
 
 router = DefaultRouter()
 router.register("comites", ComiteViewSet, basename="comites")
@@ -44,6 +50,10 @@ router.register("postventa/constructoras", CorreoConstructoraViewSet, basename="
 router.register("auth/usuarios", UsuariosGestionViewSet, basename="auth-usuarios")
 router.register("feedback", SugerenciaFeedbackViewSet, basename="feedback")
 router.register("admin/rukan-ahorro/lotes", LoteRukanAhorroViewSet, basename="admin-rukan-ahorro-lotes")
+router.register("admin/proyectos-ejecucion/proyectos", ProyectoEnEjecucionViewSet, basename="admin-proyectos-ejecucion")
+router.register("admin/proyectos-ejecucion/hitos", HitoProyectoEjecucionViewSet, basename="admin-proyectos-hitos")
+router.register("admin/proyectos-ejecucion/documentos", DocumentoProyectoEjecucionViewSet, basename="admin-proyectos-documentos")
+router.register("admin/proyectos-ejecucion/actividades", ActividadCalendarioProyectoViewSet, basename="admin-proyectos-actividades")
 
 urlpatterns = [
     path("", include(router.urls)),

@@ -705,3 +705,198 @@ class ItemLoteRukanAhorro(TimeStampedModel):
         return f"{self.rut_normalizado} · {self.cuenta_ahorro} ({self.estado})"
 
 
+class ProyectoEnEjecucion(TimeStampedModel):
+    ESTADO_EN_EJECUCION = "en_ejecucion"
+    ESTADO_PAUSADO = "pausado"
+    ESTADO_RECEPCION = "recepcion"
+    ESTADO_FINALIZADO = "finalizado"
+    ESTADO_CHOICES = [
+        (ESTADO_EN_EJECUCION, "En ejecución"),
+        (ESTADO_PAUSADO, "Pausado"),
+        (ESTADO_RECEPCION, "En recepción"),
+        (ESTADO_FINALIZADO, "Finalizado"),
+    ]
+
+    nombre = models.CharField(max_length=255, unique=True)
+    comite = models.ForeignKey(
+        Comite,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="proyectos_ejecucion",
+    )
+    codigo = models.CharField(max_length=60, blank=True)
+    fecha_inicio_obra = models.DateField(null=True, blank=True)
+    fecha_termino_estimada = models.DateField(null=True, blank=True)
+    avance_fisico_pct = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    avance_financiero_pct = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    estado = models.CharField(
+        max_length=24,
+        choices=ESTADO_CHOICES,
+        default=ESTADO_EN_EJECUCION,
+        db_index=True,
+    )
+    descripcion = models.TextField(blank=True)
+    datos_base = models.JSONField(default=dict, blank=True)
+    creado_por = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="proyectos_ejecucion_creados",
+    )
+
+    class Meta:
+        ordering = ["nombre"]
+
+    def __str__(self):
+        return f"{self.nombre} ({self.get_estado_display()})"
+
+
+class HitoProyectoEjecucion(TimeStampedModel):
+    TIPO_HITO = "hito"
+    TIPO_NODO_CRITICO = "nodo_critico"
+    TIPO_OBSERVACION = "observacion"
+    TIPO_RECEPCION = "recepcion"
+    TIPO_CHOICES = [
+        (TIPO_HITO, "Hito de obra"),
+        (TIPO_NODO_CRITICO, "Nodo crítico"),
+        (TIPO_OBSERVACION, "Observación técnica"),
+        (TIPO_RECEPCION, "Recepción / Entrega"),
+    ]
+
+    ESTADO_PENDIENTE = "pendiente"
+    ESTADO_EN_CURSO = "en_curso"
+    ESTADO_COMPLETADO = "completado"
+    ESTADO_RETRASADO = "retrasado"
+    ESTADO_CHOICES = [
+        (ESTADO_PENDIENTE, "Pendiente"),
+        (ESTADO_EN_CURSO, "En curso"),
+        (ESTADO_COMPLETADO, "Completado"),
+        (ESTADO_RETRASADO, "Retrasado"),
+    ]
+
+    proyecto = models.ForeignKey(
+        ProyectoEnEjecucion,
+        related_name="hitos",
+        on_delete=models.CASCADE,
+    )
+    titulo = models.CharField(max_length=255)
+    fecha = models.DateField(db_index=True)
+    tipo = models.CharField(max_length=24, choices=TIPO_CHOICES, default=TIPO_HITO)
+    estado = models.CharField(max_length=24, choices=ESTADO_CHOICES, default=ESTADO_PENDIENTE)
+    descripcion = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["fecha", "id"]
+
+    def __str__(self):
+        return f"{self.proyecto.nombre} · {self.titulo}"
+
+
+class DocumentoProyectoEjecucion(TimeStampedModel):
+    CATEGORIA_TECNICO = "tecnico"
+    CATEGORIA_ADMINISTRATIVO = "administrativo"
+    CATEGORIA_LEGAL = "legal"
+    CATEGORIA_FINANCIERO = "financiero"
+    CATEGORIA_OBRA = "obra"
+    CATEGORIA_CHOICES = [
+        (CATEGORIA_TECNICO, "Técnico"),
+        (CATEGORIA_ADMINISTRATIVO, "Administrativo"),
+        (CATEGORIA_LEGAL, "Legal / Normativo"),
+        (CATEGORIA_FINANCIERO, "Financiero"),
+        (CATEGORIA_OBRA, "Libro / Actas de Obra"),
+    ]
+
+    JERARQUIA_CRITICO = "critico"
+    JERARQUIA_ALTO = "alto"
+    JERARQUIA_MEDIO = "medio"
+    JERARQUIA_RESPALDO = "respaldo"
+    JERARQUIA_CHOICES = [
+        (JERARQUIA_CRITICO, "1 · Crítico"),
+        (JERARQUIA_ALTO, "2 · Alto"),
+        (JERARQUIA_MEDIO, "3 · Medio"),
+        (JERARQUIA_RESPALDO, "4 · Respaldo"),
+    ]
+
+    proyecto = models.ForeignKey(
+        ProyectoEnEjecucion,
+        related_name="documentos",
+        on_delete=models.CASCADE,
+    )
+    titulo = models.CharField(max_length=255)
+    categoria = models.CharField(max_length=24, choices=CATEGORIA_CHOICES, default=CATEGORIA_TECNICO)
+    jerarquia = models.CharField(
+        max_length=20,
+        choices=JERARQUIA_CHOICES,
+        default=JERARQUIA_ALTO,
+        db_index=True,
+    )
+    fecha_documento = models.DateField(db_index=True)
+    archivo = models.FileField(upload_to="proyectos_ejecucion/%Y/%m/", blank=True, null=True)
+    nombre_archivo = models.CharField(max_length=255, blank=True)
+    observaciones = models.TextField(blank=True)
+    subido_por = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="documentos_proyectos_ejecucion",
+    )
+
+    class Meta:
+        ordering = ["-fecha_documento", "-creado_en"]
+
+    def __str__(self):
+        return f"{self.proyecto.nombre} · {self.titulo}"
+
+
+class ActividadCalendarioProyecto(TimeStampedModel):
+    TIPO_VISITA = "visita_obra"
+    TIPO_REUNION = "reunion"
+    TIPO_INSPECCION = "inspeccion"
+    TIPO_HITO = "hito"
+    TIPO_VENCIMIENTO = "vencimiento"
+    TIPO_OTRO = "otro"
+    TIPO_CHOICES = [
+        (TIPO_VISITA, "Visita a obra"),
+        (TIPO_REUNION, "Reunión de coordinación"),
+        (TIPO_INSPECCION, "Inspección / ITO"),
+        (TIPO_HITO, "Hito programado"),
+        (TIPO_VENCIMIENTO, "Vencimiento / Plazo"),
+        (TIPO_OTRO, "Otro"),
+    ]
+
+    ESTADO_PROGRAMADA = "programada"
+    ESTADO_REALIZADA = "realizada"
+    ESTADO_REPROGRAMADA = "reprogramada"
+    ESTADO_CANCELADA = "cancelada"
+    ESTADO_CHOICES = [
+        (ESTADO_PROGRAMADA, "Programada"),
+        (ESTADO_REALIZADA, "Realizada"),
+        (ESTADO_REPROGRAMADA, "Reprogramada"),
+        (ESTADO_CANCELADA, "Cancelada"),
+    ]
+
+    proyecto = models.ForeignKey(
+        ProyectoEnEjecucion,
+        related_name="actividades",
+        on_delete=models.CASCADE,
+    )
+    titulo = models.CharField(max_length=255)
+    fecha_inicio = models.DateField(db_index=True)
+    fecha_fin = models.DateField(null=True, blank=True)
+    hora = models.CharField(max_length=20, blank=True)
+    tipo = models.CharField(max_length=24, choices=TIPO_CHOICES, default=TIPO_VISITA)
+    estado = models.CharField(max_length=24, choices=ESTADO_CHOICES, default=ESTADO_PROGRAMADA)
+    responsable = models.CharField(max_length=150, blank=True)
+    notas = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["fecha_inicio", "hora", "id"]
+
+    def __str__(self):
+        return f"{self.proyecto.nombre} · {self.titulo} ({self.fecha_inicio})"
+
+
+

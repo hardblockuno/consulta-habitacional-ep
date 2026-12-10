@@ -15,6 +15,10 @@ from .models import (
     SugerenciaFeedback,
     LoteRukanAhorro,
     ItemLoteRukanAhorro,
+    ProyectoEnEjecucion,
+    HitoProyectoEjecucion,
+    DocumentoProyectoEjecucion,
+    ActividadCalendarioProyecto,
     Observacion,
     Persona,
     Postulacion,
@@ -565,4 +569,118 @@ class LoteRukanAhorroDetailSerializer(LoteRukanAhorroListSerializer):
 
     class Meta(LoteRukanAhorroListSerializer.Meta):
         fields = LoteRukanAhorroListSerializer.Meta.fields + ["items"]
+
+
+class HitoProyectoEjecucionSerializer(serializers.ModelSerializer):
+    tipo_display = serializers.CharField(source="get_tipo_display", read_only=True)
+    estado_display = serializers.CharField(source="get_estado_display", read_only=True)
+
+    class Meta:
+        model = HitoProyectoEjecucion
+        fields = [
+            "id",
+            "proyecto",
+            "titulo",
+            "fecha",
+            "tipo",
+            "tipo_display",
+            "estado",
+            "estado_display",
+            "descripcion",
+            "creado_en",
+            "actualizado_en",
+        ]
+
+
+class DocumentoProyectoEjecucionSerializer(serializers.ModelSerializer):
+    categoria_display = serializers.CharField(source="get_categoria_display", read_only=True)
+    jerarquia_display = serializers.CharField(source="get_jerarquia_display", read_only=True)
+    archivo_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DocumentoProyectoEjecucion
+        fields = [
+            "id",
+            "proyecto",
+            "titulo",
+            "categoria",
+            "categoria_display",
+            "jerarquia",
+            "jerarquia_display",
+            "fecha_documento",
+            "archivo",
+            "archivo_url",
+            "nombre_archivo",
+            "observaciones",
+            "creado_en",
+            "actualizado_en",
+        ]
+
+    def get_archivo_url(self, obj):
+        if not obj.archivo:
+            return ""
+        request = self.context.get("request")
+        try:
+            url = obj.archivo.url
+        except Exception:
+            return ""
+        if request and url.startswith("/"):
+            return request.build_absolute_uri(url)
+        return url
+
+
+class ActividadCalendarioProyectoSerializer(serializers.ModelSerializer):
+    tipo_display = serializers.CharField(source="get_tipo_display", read_only=True)
+    estado_display = serializers.CharField(source="get_estado_display", read_only=True)
+
+    class Meta:
+        model = ActividadCalendarioProyecto
+        fields = [
+            "id",
+            "proyecto",
+            "titulo",
+            "fecha_inicio",
+            "fecha_fin",
+            "hora",
+            "tipo",
+            "tipo_display",
+            "estado",
+            "estado_display",
+            "responsable",
+            "notas",
+            "creado_en",
+            "actualizado_en",
+        ]
+
+
+class ProyectoEnEjecucionSerializer(serializers.ModelSerializer):
+    estado_display = serializers.CharField(source="get_estado_display", read_only=True)
+    comite_nombre = serializers.CharField(source="comite.nombre", read_only=True, default="")
+    total_hitos = serializers.IntegerField(read_only=True, default=0)
+    total_documentos = serializers.IntegerField(read_only=True, default=0)
+    total_actividades = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        model = ProyectoEnEjecucion
+        fields = [
+            "id",
+            "nombre",
+            "comite",
+            "comite_nombre",
+            "codigo",
+            "fecha_inicio_obra",
+            "fecha_termino_estimada",
+            "avance_fisico_pct",
+            "avance_financiero_pct",
+            "estado",
+            "estado_display",
+            "descripcion",
+            "datos_base",
+            "total_hitos",
+            "total_documentos",
+            "total_actividades",
+            "creado_en",
+            "actualizado_en",
+        ]
+
 
