@@ -19,6 +19,7 @@ from .models import (
     HitoProyectoEjecucion,
     DocumentoProyectoEjecucion,
     ActividadCalendarioProyecto,
+    PendienteProyectoEjecucion,
     Observacion,
     Persona,
     Postulacion,
@@ -659,6 +660,7 @@ class ProyectoEnEjecucionSerializer(serializers.ModelSerializer):
     total_hitos = serializers.IntegerField(read_only=True, default=0)
     total_documentos = serializers.IntegerField(read_only=True, default=0)
     total_actividades = serializers.IntegerField(read_only=True, default=0)
+    total_pendientes = serializers.IntegerField(read_only=True, default=0)
 
     class Meta:
         model = ProyectoEnEjecucion
@@ -679,6 +681,29 @@ class ProyectoEnEjecucionSerializer(serializers.ModelSerializer):
             "total_hitos",
             "total_documentos",
             "total_actividades",
+            "total_pendientes",
+            "creado_en",
+            "actualizado_en",
+        ]
+
+
+class PendienteProyectoEjecucionSerializer(serializers.ModelSerializer):
+    prioridad_display = serializers.CharField(source="get_prioridad_display", read_only=True)
+    estado_display = serializers.CharField(source="get_estado_display", read_only=True)
+
+    class Meta:
+        model = PendienteProyectoEjecucion
+        fields = [
+            "id",
+            "proyecto",
+            "titulo",
+            "prioridad",
+            "prioridad_display",
+            "estado",
+            "estado_display",
+            "fecha_limite",
+            "responsable",
+            "detalle",
             "creado_en",
             "actualizado_en",
         ]

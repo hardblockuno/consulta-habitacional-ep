@@ -899,4 +899,55 @@ class ActividadCalendarioProyecto(TimeStampedModel):
         return f"{self.proyecto.nombre} · {self.titulo} ({self.fecha_inicio})"
 
 
+class PendienteProyectoEjecucion(TimeStampedModel):
+    PRIORIDAD_CRITICA = "critica"
+    PRIORIDAD_ALTA = "alta"
+    PRIORIDAD_MEDIA = "media"
+    PRIORIDAD_BAJA = "baja"
+    PRIORIDAD_CHOICES = [
+        (PRIORIDAD_CRITICA, "Crítica"),
+        (PRIORIDAD_ALTA, "Alta"),
+        (PRIORIDAD_MEDIA, "Media"),
+        (PRIORIDAD_BAJA, "Baja"),
+    ]
+
+    ESTADO_PENDIENTE = "pendiente"
+    ESTADO_EN_GESTION = "en_gestion"
+    ESTADO_RESUELTO = "resuelto"
+    ESTADO_CHOICES = [
+        (ESTADO_PENDIENTE, "Pendiente"),
+        (ESTADO_EN_GESTION, "En gestión"),
+        (ESTADO_RESUELTO, "Resuelto"),
+    ]
+
+    proyecto = models.ForeignKey(
+        ProyectoEnEjecucion,
+        related_name="pendientes",
+        on_delete=models.CASCADE,
+    )
+    titulo = models.CharField(max_length=255)
+    prioridad = models.CharField(
+        max_length=16,
+        choices=PRIORIDAD_CHOICES,
+        default=PRIORIDAD_ALTA,
+        db_index=True,
+    )
+    estado = models.CharField(
+        max_length=20,
+        choices=ESTADO_CHOICES,
+        default=ESTADO_PENDIENTE,
+        db_index=True,
+    )
+    fecha_limite = models.DateField(null=True, blank=True, db_index=True)
+    responsable = models.CharField(max_length=150, blank=True)
+    detalle = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["estado", "fecha_limite", "-creado_en"]
+
+    def __str__(self):
+        return f"{self.proyecto.nombre} · {self.titulo} ({self.get_estado_display()})"
+
+
+
 

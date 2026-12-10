@@ -77,4 +77,16 @@ class ProyectosEjecucionAdminTests(TestCase):
             format="json",
         )
         self.assertEqual(res_a.status_code, 201)
+
+        res_p = self.admin_client.post(
+            "/api/admin/proyectos-ejecucion/pendientes/",
+            {
+                "proyecto": pid,
+                "titulo": "Seguimiento oficio exención ahorro 5 familias Jiré",
+                "prioridad": "critica",
+                "responsable": "Lucas Villar",
+            },
+            format="json",
+        )
+        self.assertEqual(res_p.status_code, 201)
         self.assertEqual(ProyectoEnEjecucion.objects.count(), 1)

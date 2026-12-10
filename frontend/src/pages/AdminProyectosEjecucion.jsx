@@ -5,6 +5,7 @@ import {
   Download,
   FileText,
   FolderOpen,
+  ListChecks,
   Loader2,
   Milestone,
   Plus,
@@ -64,6 +65,7 @@ export default function AdminProyectosEjecucion() {
   const [hitos, setHitos] = useState([]);
   const [documentos, setDocumentos] = useState([]);
   const [actividades, setActividades] = useState([]);
+  const [pendientes, setPendientes] = useState([]);
 
   // Base de datos Excel
   const [archivoBase, setArchivoBase] = useState(null);
@@ -103,6 +105,16 @@ export default function AdminProyectosEjecucion() {
   });
   const [guardandoAct, setGuardandoAct] = useState(false);
 
+  const [formPend, setFormPend] = useState({
+    titulo: "",
+    prioridad: "alta",
+    fecha_limite: "",
+    responsable: "",
+    detalle: "",
+  });
+  const [filtroPendiente, setFiltroPendiente] = useState("activos");
+  const [guardandoPend, setGuardandoPend] = useState(false);
+
   const proyectoActivo = useMemo(
     () => proyectos.find((p) => String(p.id) === String(proyectoId)) || null,
     [proyectos, proyectoId]
@@ -139,14 +151,16 @@ export default function AdminProyectosEjecucion() {
   const cargarDetalleProyecto = useCallback(async (id) => {
     if (!id) return;
     try {
-      const [resH, resD, resA] = await Promise.all([
+      const [resH, resD, resA, resP] = await Promise.all([
         api.get("/admin/proyectos-ejecucion/hitos/", { params: { proyecto: id } }),
         api.get("/admin/proyectos-ejecucion/documentos/", { params: { proyecto: id } }),
         api.get("/admin/proyectos-ejecucion/actividades/", { params: { proyecto: id } }),
+        api.get("/admin/proyectos-ejecucion/pendientes/", { params: { proyecto: id } }),
       ]);
       setHitos(Array.isArray(resH.data) ? resH.data : resH.data?.results || []);
       setDocumentos(Array.isArray(resD.data) ? resD.data : resD.data?.results || []);
       setActividades(Array.isArray(resA.data) ? resA.data : resA.data?.results || []);
+      setPendientes(Array.isArray(resP.data) ? resP.data : resP.data?.results || []);
     } catch {
       // Silencioso en recarga secundaria
     }
@@ -348,6 +362,45 @@ export default function AdminProyectosEjecucion() {
     }
   }
 
+  async function handleCrearPendiente(e) {
+    e.preventDefault();
+    if (!proyectoActivo || !formPend.titulo.trim()) return;
+    setGuardandoPend(true);
+    try {
+      const res = await api.post("/admin/proyectos-ejecucion/pendientes/", {
+        ...formPend,
+        fecha_limite: formPend.fecha_limite || null,
+        proyecto: proyectoActivo.id,
+      });
+      setPendientes((prev) => [res.data, ...prev]);
+      setFormPend({ titulo: "", prioridad: "alta", fecha_limite: "", responsable: "", detalle: "" });
+    } catch {
+      setAviso({ tipo: "error", texto: "No se pudo crear el pendiente." });
+    } finally {
+      setGuardandoPend(false);
+    }
+  }
+
+  async function handleCambiarEstadoPendiente(item, nuevoEstado) {
+    try {
+      const res = await api.patch(`/admin/proyectos-ejecucion/pendientes/${item.id}/`, {
+        estado: nuevoEstado,
+      });
+      setPendientes((prev) => prev.map((p) => (p.id === item.id ? res.data : p)));
+    } catch {
+      setAviso({ tipo: "error", texto: "No se pudo actualizar el pendiente." });
+    }
+  }
+
+  async function handleEliminarPendiente(id) {
+    try {
+      await api.delete(`/admin/proyectos-ejecucion/pendientes/${id}/`);
+      setPendientes((prev) => prev.filter((p) => p.id !== id));
+    } catch {
+      setAviso({ tipo: "error", texto: "No se pudo eliminar el pendiente." });
+    }
+  }
+
   const datosBase = proyectoActivo?.datos_base || {};
   const columnasBase = datosBase.columnas || [];
   const filasBase = useMemo(() => {
@@ -363,6 +416,17 @@ export default function AdminProyectosEjecucion() {
     if (filtroJerarquia === "todas") return documentos;
     return documentos.filter((d) => d.jerarquia === filtroJerarquia);
   }, [documentos, filtroJerarquia]);
+
+  const pendientesActivosCount = useMemo(
+    () => pendientes.filter((p) => p.estado !== "resuelto").length,
+    [pendientes]
+  );
+
+  const pendientesFiltrados = useMemo(() => {
+    if (filtroPendiente === "activos") return pendientes.filter((p) => p.estado !== "resuelto");
+    if (filtroPendiente === "resueltos") return pendientes.filter((p) => p.estado === "resuelto");
+    return pendientes;
+  }, [pendientes, filtroPendiente]);
 
   const diasTranscurridos = diasDesde(proyectoActivo?.fecha_inicio_obra);
 
@@ -502,10 +566,10 @@ export default function AdminProyectosEjecucion() {
 
             <div className="rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
               <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                Hitos · Docs · Agenda
+                Hitos · Docs · Pendientes
               </div>
               <div className="mt-1 font-mono text-sm font-semibold text-zinc-900 tnum">
-                {hitos.length} · {documentos.length} · {actividades.length}
+                {hitos.length} · {documentos.length} · {pendientesActivosCount}
               </div>
             </div>
           </div>
@@ -514,6 +578,7 @@ export default function AdminProyectosEjecucion() {
           <div className="inline-flex flex-wrap bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/70">
             {[
               { id: "base_datos", label: "Base de Datos y Métricas", icon: Database },
+              { id: "pendientes", label: `Pendientes (${pendientesActivosCount})`, icon: ListChecks },
               { id: "hitos", label: "Hitos y Nodos", icon: Milestone },
               { id: "documentos", label: "Documentación", icon: FolderOpen },
               { id: "calendario", label: "Calendario de Actividades", icon: Calendar },
@@ -670,7 +735,147 @@ export default function AdminProyectosEjecucion() {
             </div>
           )}
 
-          {/* PESTAÑA 2: HITOS Y NODOS */}
+          {/* PESTAÑA 2: PENDIENTES */}
+          {tab === "pendientes" && (
+            <div className="space-y-4">
+              <form
+                onSubmit={handleCrearPendiente}
+                className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs sm:grid-cols-6"
+              >
+                <input
+                  type="text"
+                  required
+                  placeholder="Tarea o pendiente del proyecto"
+                  value={formPend.titulo}
+                  onChange={(e) => setFormPend((f) => ({ ...f, titulo: e.target.value }))}
+                  className="sm:col-span-2 bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                />
+                <select
+                  value={formPend.prioridad}
+                  onChange={(e) => setFormPend((f) => ({ ...f, prioridad: e.target.value }))}
+                  className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                >
+                  <option value="critica">Prioridad Crítica</option>
+                  <option value="alta">Prioridad Alta</option>
+                  <option value="media">Prioridad Media</option>
+                  <option value="baja">Prioridad Baja</option>
+                </select>
+                <input
+                  type="date"
+                  value={formPend.fecha_limite}
+                  onChange={(e) => setFormPend((f) => ({ ...f, fecha_limite: e.target.value }))}
+                  className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                />
+                <input
+                  type="text"
+                  placeholder="Responsable (opcional)"
+                  value={formPend.responsable}
+                  onChange={(e) => setFormPend((f) => ({ ...f, responsable: e.target.value }))}
+                  className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                />
+                <button
+                  type="submit"
+                  disabled={guardandoPend}
+                  className="inline-flex items-center justify-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3 py-1.5 cursor-pointer"
+                >
+                  <Plus size={14} />
+                  Agregar
+                </button>
+              </form>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  ["activos", `Activos (${pendientesActivosCount})`],
+                  ["resueltos", `Resueltos (${pendientes.length - pendientesActivosCount})`],
+                  ["todos", `Todos (${pendientes.length})`],
+                ].map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setFiltroPendiente(val)}
+                    className={`rounded-md border px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                      filtroPendiente === val
+                        ? "border-zinc-900 bg-zinc-900 text-white"
+                        : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50"
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
+              <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200/80 bg-white shadow-2xs">
+                {pendientesFiltrados.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-zinc-500">
+                    No hay pendientes registrados en esta vista.
+                  </div>
+                ) : (
+                  pendientesFiltrados.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusDot
+                            color={
+                              p.estado === "resuelto"
+                                ? "emerald"
+                                : p.prioridad === "critica"
+                                  ? "rose"
+                                  : p.estado === "en_gestion"
+                                    ? "blue"
+                                    : "amber"
+                            }
+                          />
+                          <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                            {p.prioridad_display}
+                          </span>
+                          {p.fecha_limite && (
+                            <span className="font-mono text-xs text-zinc-500">
+                              · Límite {p.fecha_limite}
+                            </span>
+                          )}
+                          {p.responsable && (
+                            <span className="text-xs text-zinc-500">· {p.responsable}</span>
+                          )}
+                        </div>
+                        <div
+                          className={`text-[13px] font-medium ${
+                            p.estado === "resuelto" ? "line-through text-zinc-400" : "text-zinc-900"
+                          }`}
+                        >
+                          {p.titulo}
+                        </div>
+                        {p.detalle && <div className="text-xs text-zinc-500">{p.detalle}</div>}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={p.estado}
+                          onChange={(e) => handleCambiarEstadoPendiente(p, e.target.value)}
+                          className="bg-white border border-zinc-200 rounded-md px-2.5 py-1 text-xs text-zinc-700"
+                        >
+                          <option value="pendiente">Pendiente</option>
+                          <option value="en_gestion">En gestión</option>
+                          <option value="resuelto">Resuelto</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => handleEliminarPendiente(p.id)}
+                          className="text-zinc-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* PESTAÑA 3: HITOS Y NODOS */}
           {tab === "hitos" && (
             <div className="space-y-4">
               <form

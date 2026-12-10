@@ -38,6 +38,7 @@ from .views_proyectos_ejecucion import (
     ActividadCalendarioProyectoViewSet,
     DocumentoProyectoEjecucionViewSet,
     HitoProyectoEjecucionViewSet,
+    PendienteProyectoEjecucionViewSet,
     ProyectoEnEjecucionViewSet,
 )
 
@@ -54,6 +55,7 @@ router.register("admin/proyectos-ejecucion/proyectos", ProyectoEnEjecucionViewSe
 router.register("admin/proyectos-ejecucion/hitos", HitoProyectoEjecucionViewSet, basename="admin-proyectos-hitos")
 router.register("admin/proyectos-ejecucion/documentos", DocumentoProyectoEjecucionViewSet, basename="admin-proyectos-documentos")
 router.register("admin/proyectos-ejecucion/actividades", ActividadCalendarioProyectoViewSet, basename="admin-proyectos-actividades")
+router.register("admin/proyectos-ejecucion/pendientes", PendienteProyectoEjecucionViewSet, basename="admin-proyectos-pendientes")
 
 urlpatterns = [
     path("", include(router.urls)),

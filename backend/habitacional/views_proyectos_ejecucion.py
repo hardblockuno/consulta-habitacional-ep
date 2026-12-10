@@ -7,7 +7,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.utils import timezone
 from openpyxl import load_workbook
 from rest_framework import parsers, status, viewsets
@@ -19,12 +19,14 @@ from .models import (
     Comite,
     DocumentoProyectoEjecucion,
     HitoProyectoEjecucion,
+    PendienteProyectoEjecucion,
     ProyectoEnEjecucion,
 )
 from .serializers import (
     ActividadCalendarioProyectoSerializer,
     DocumentoProyectoEjecucionSerializer,
     HitoProyectoEjecucionSerializer,
+    PendienteProyectoEjecucionSerializer,
     ProyectoEnEjecucionSerializer,
 )
 from .views import IsAdminOrDev
@@ -280,6 +282,11 @@ class ProyectoEnEjecucionViewSet(viewsets.ModelViewSet):
                 total_hitos=Count("hitos", distinct=True),
                 total_documentos=Count("documentos", distinct=True),
                 total_actividades=Count("actividades", distinct=True),
+                total_pendientes=Count(
+                    "pendientes",
+                    filter=~Q(pendientes__estado=PendienteProyectoEjecucion.ESTADO_RESUELTO),
+                    distinct=True,
+                ),
             )
             .order_by("nombre")
         )
@@ -362,6 +369,19 @@ class ActividadCalendarioProyectoViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = ActividadCalendarioProyecto.objects.all().order_by("fecha_inicio", "hora", "id")
+        proyecto_id = self.request.query_params.get("proyecto")
+        if proyecto_id:
+            qs = qs.filter(proyecto_id=proyecto_id)
+        return qs
+
+
+class PendienteProyectoEjecucionViewSet(viewsets.ModelViewSet):
+    permission_classes = [IsAdminOrDev]
+    pagination_class = None
+    serializer_class = PendienteProyectoEjecucionSerializer
+
+    def get_queryset(self):
+        qs = PendienteProyectoEjecucion.objects.all().order_by("estado", "fecha_limite", "-creado_en")
         proyecto_id = self.request.query_params.get("proyecto")
         if proyecto_id:
             qs = qs.filter(proyecto_id=proyecto_id)
