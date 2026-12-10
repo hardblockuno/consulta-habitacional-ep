@@ -594,6 +594,32 @@ export default function AdminProyectosEjecucion() {
                 </div>
               )}
 
+              {datosBase.alertas_observaciones?.length > 0 && (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {datosBase.alertas_observaciones.map((alerta) => (
+                    <div key={alerta.columna} className="rounded-lg border border-amber-200/80 bg-amber-50/30 p-3.5 shadow-2xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-amber-800">
+                          <StatusDot color="amber" />
+                          {alerta.columna}
+                        </span>
+                        <span className="font-mono text-xs font-semibold text-amber-900 tnum">
+                          {alerta.total_casos} casos
+                        </span>
+                      </div>
+                      <ul className="mt-2 space-y-1 text-xs text-zinc-700">
+                        {alerta.detalle.map((d, i) => (
+                          <li key={i} className="flex items-start justify-between gap-2">
+                            <span className="truncate" title={d.texto}>{d.texto}</span>
+                            <span className="shrink-0 font-mono font-medium text-zinc-900 tnum">{d.total}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {columnasBase.length > 0 && (
                 <div className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden">
                   <div className="flex flex-col gap-2 border-b border-zinc-200/80 p-3 sm:flex-row sm:items-center sm:justify-between">

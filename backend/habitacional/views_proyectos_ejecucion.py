@@ -52,22 +52,86 @@ def _parse_number(val: str) -> float | None:
         return None
 
 
+def _detectar_fila_encabezado(non_empty_rows: list[tuple]) -> int:
+    """Elige la fila con mayor densidad de encabezados reales en las primeras 10 filas."""
+    best_idx = 0
+    best_score = -1
+    for idx, row in enumerate(non_empty_rows[:10]):
+        filled = [i for i, c in enumerate(row) if _cell_str(c)]
+        if not filled:
+            continue
+        score = len(filled)
+        # Penalizar si parece fila de título único o datos puramente numéricos
+        if len(filled) == 1:
+            score -= 10
+        if score > best_score:
+            best_score = score
+            best_idx = idx
+    return best_idx
+
+
+def _normalizar_encabezados(raw_headers: list[Any], sample_rows: list[list[str]]) -> tuple[list[str], list[int]]:
+    """
+    Elimina columnas completamente vacías al final y asigna nombres legibles
+    a columnas sin título (ej. DV tras RUT o CÓNYUGE antes de RUT CONYUGE).
+    """
+    max_cols = len(raw_headers)
+    active_indices: list[int] = []
+    for i in range(max_cols):
+        h = _cell_str(raw_headers[i])
+        has_data = any(i < len(r) and _cell_str(r[i]) != "" for r in sample_rows)
+        if h or has_data:
+            active_indices.append(i)
+
+    headers: list[str] = []
+    seen: dict[str, int] = {}
+    for pos, orig_idx in enumerate(active_indices):
+        raw_name = _cell_str(raw_headers[orig_idx])
+        if not raw_name:
+            prev_name = headers[-1].upper() if headers else ""
+            next_raw = (
+                _cell_str(raw_headers[active_indices[pos + 1]]).upper()
+                if pos + 1 < len(active_indices)
+                else ""
+            )
+            if "RUT" in prev_name and "CONYUGE" not in prev_name:
+                raw_name = "DV"
+            elif "RUT CONYUGE" in next_raw or "RUT CÓNYUGE" in next_raw:
+                raw_name = "CONYUGE"
+            else:
+                raw_name = f"Columna_{orig_idx + 1}"
+
+        base = raw_name
+        if base in seen:
+            seen[base] += 1
+            raw_name = f"{base} ({seen[base]})"
+        else:
+            seen[base] = 1
+        headers.append(raw_name)
+
+    return headers, active_indices
+
+
 def analizar_base_datos_proyecto(raw_bytes: bytes, filename: str) -> dict:
     ext = Path(filename or "").suffix.lower()
-    headers: list[str] = []
-    rows_clean: list[list[str]] = []
+    raw_non_empty: list[list[str]] = []
 
     if ext in {".xlsx", ".xlsm", ".xltx", ".xltm"}:
         wb = load_workbook(io.BytesIO(raw_bytes), read_only=True, data_only=True)
-        ws = wb.active
-        all_rows = list(ws.iter_rows(values_only=True))
+        # Priorizar hoja principal ("BASE...") sobre hojas auxiliares como ANEXO A/C o ELIMINADOS
+        sheet_name = wb.active.title
+        for name in wb.sheetnames:
+            up = name.upper()
+            if "BASE" in up and "ELIMINAD" not in up:
+                sheet_name = name
+                break
+        ws = wb[sheet_name]
+        for r in ws.iter_rows(values_only=True):
+            if r and any(_cell_str(c) for c in r):
+                raw_non_empty.append([_cell_str(c) for c in r])
         wb.close()
-        non_empty = [r for r in all_rows if r and any(_cell_str(c) for c in r)]
-        if not non_empty:
+        if not raw_non_empty:
             raise ValueError("La planilla está vacía.")
-        headers = [_cell_str(c) or f"Columna_{i + 1}" for i, c in enumerate(non_empty[0])]
-        for r in non_empty[1:]:
-            rows_clean.append([_cell_str(r[i]) if i < len(r) else "" for i in range(len(headers))])
     else:
         text = raw_bytes.decode("utf-8-sig", errors="replace")
         lines = [ln for ln in text.splitlines() if ln.strip()]
@@ -79,31 +143,83 @@ def analizar_base_datos_proyecto(raw_bytes: bytes, filename: str) -> dict:
             class _Semi(csv.excel):
                 delimiter = ";" if ";" in lines[0] else ","
             dialect = _Semi
-        parsed = list(csv.reader(lines, dialect))
-        headers = [_cell_str(c) or f"Columna_{i + 1}" for i, c in enumerate(parsed[0])]
-        for r in parsed[1:]:
-            if not r or not any(_cell_str(c) for c in r):
-                continue
-            rows_clean.append([_cell_str(r[i]) if i < len(r) else "" for i in range(len(headers))])
+        for r in csv.reader(lines, dialect):
+            if r and any(_cell_str(c) for c in r):
+                raw_non_empty.append([_cell_str(c) for c in r])
+
+    header_idx = _detectar_fila_encabezado(raw_non_empty)
+    raw_header_row = raw_non_empty[header_idx]
+    body_raw = raw_non_empty[header_idx + 1 :]
+    headers, active_indices = _normalizar_encabezados(raw_header_row, body_raw[:50])
+
+    rows_clean: list[list[str]] = []
+    for r in body_raw:
+        row_vals = [r[i] if i < len(r) else "" for i in active_indices]
+        if any(row_vals):
+            rows_clean.append(row_vals)
 
     total_filas = len(rows_clean)
     total_columnas = len(headers)
 
-    # Detectar columnas categóricas (ej. estado, etapa, tipología, comuna) y numéricas (avance, monto, uf)
+    # Detectar columnas categóricas (ej. etapa, comité, nómina de oferta, RSH, tipo vivienda) y numéricas
     distribuciones: list[dict] = []
     metricas_numericas: list[dict] = []
+    alertas_observaciones: list[dict] = []
+
+    priority_keywords = (
+        "nomina",
+        "oferta",
+        "etapa",
+        "comite",
+        "comité",
+        "estado",
+        "tipo de vivienda",
+        "rsh",
+        "banco",
+        "tipo fam",
+        "subir",
+        "pendiente",
+    )
 
     for col_idx, col_name in enumerate(headers):
         valores = [r[col_idx] for r in rows_clean if r[col_idx]]
         if not valores:
             continue
 
+        col_low = col_name.lower()
+
+        # Capturar observaciones o bloqueos distintos de OK/NO para resumen ejecutivo
+        if any(k in col_low for k in ("observacion", "observación", "subir al sistema", "pendientes")):
+            especiales = [
+                v for v in valores if v.strip().upper() not in {"OK", "NO", "SI", "SÍ", "-"}
+            ]
+            if especiales:
+                top_obs = Counter(especiales).most_common(10)
+                alertas_observaciones.append(
+                    {
+                        "columna": col_name,
+                        "total_casos": len(especiales),
+                        "detalle": [{"texto": k, "total": v} for k, v in top_obs],
+                    }
+                )
+
         nums = [_parse_number(v) for v in valores]
         valid_nums = [n for n in nums if n is not None]
 
-        if len(valid_nums) >= max(1, int(len(valores) * 0.7)) and len(valid_nums) > 0:
-            # Ignorar columnas que parecen RUT/teléfono/folio por promedio gigante sin decimales si hay muchas
-            if any(k in col_name.lower() for k in ("rut", "run", "folio", "cuenta", "telefono", "id")):
+        # Tratar RSH, ETAPA, GRUP FAM como categorías aunque sean numéricas
+        es_categorica_forzada = any(
+            k in col_low for k in ("rsh", "etapa", "grup fam", "minvu conecta")
+        )
+
+        if (
+            not es_categorica_forzada
+            and len(valid_nums) >= max(1, int(len(valores) * 0.7))
+            and len(valid_nums) > 0
+        ):
+            if any(
+                k in col_low
+                for k in ("rut", "run", "folio", "cuenta", "telefono", "fono", "id", "n°", "nº", "edad")
+            ):
                 continue
             metricas_numericas.append(
                 {
@@ -117,31 +233,36 @@ def analizar_base_datos_proyecto(raw_bytes: bytes, filename: str) -> dict:
             )
         else:
             unicos = Counter(valores)
-            if 1 < len(unicos) <= 12:
+            if 1 < len(unicos) <= 18:
+                prioridad = 0 if any(k in col_low for k in priority_keywords) else 1
                 distribuciones.append(
                     {
                         "columna": col_name,
+                        "_prioridad": prioridad,
                         "valores": [
                             {"etiqueta": k, "total": v}
-                            for k, v in unicos.most_common(8)
+                            for k, v in unicos.most_common(10)
                         ],
                     }
                 )
 
-    preview_limit = 200
-    preview_rows = [
-        dict(zip(headers, row))
-        for row in rows_clean[:preview_limit]
-    ]
+    distribuciones.sort(key=lambda d: d["_prioridad"])
+    for d in distribuciones:
+        d.pop("_prioridad", None)
+
+    preview_limit = 450
+    preview_rows = [dict(zip(headers, row)) for row in rows_clean[:preview_limit]]
 
     return {
         "nombre_archivo": filename,
         "actualizado_en": timezone.now().isoformat(),
+        "fila_encabezado": header_idx + 1,
         "total_filas": total_filas,
         "total_columnas": total_columnas,
         "columnas": headers,
-        "distribuciones": distribuciones[:4],
+        "distribuciones": distribuciones[:8],
         "metricas_numericas": metricas_numericas[:4],
+        "alertas_observaciones": alertas_observaciones[:4],
         "preview_truncado": total_filas > preview_limit,
         "filas": preview_rows,
     }
