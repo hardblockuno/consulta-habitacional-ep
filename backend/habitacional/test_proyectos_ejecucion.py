@@ -89,4 +89,26 @@ class ProyectosEjecucionAdminTests(TestCase):
             format="json",
         )
         self.assertEqual(res_p.status_code, 201)
+
+        res_m = self.admin_client.post(
+            f"/api/admin/proyectos-ejecucion/proyectos/{pid}/asistir-minuta/",
+            {
+                "titulo_hito": "MINUTA ENTREGA DE TERRENO",
+                "fecha_minuta": "2026-12-18",
+                "notas_terreno": "Inicio formal de obras en Loncoche.",
+            },
+            format="json",
+        )
+        self.assertEqual(res_m.status_code, 200)
+        self.assertIn("situacion_actual", res_m.data)
+
+        res_doc = self.admin_client.post(
+            f"/api/admin/proyectos-ejecucion/proyectos/{pid}/exportar-minuta-docx/",
+            res_m.data,
+            format="json",
+        )
+        self.assertEqual(res_doc.status_code, 200)
+        self.assertIn("wordprocessingml", res_doc["Content-Type"])
+        self.assertGreater(len(res_doc.content), 2000)
+
         self.assertEqual(ProyectoEnEjecucion.objects.count(), 1)

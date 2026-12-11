@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from collections import Counter
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 from django.db.models import Count, Q
+from django.http import HttpResponse
 from django.utils import timezone
 from openpyxl import load_workbook
 from rest_framework import parsers, status, viewsets
@@ -28,6 +31,10 @@ from .serializers import (
     HitoProyectoEjecucionSerializer,
     PendienteProyectoEjecucionSerializer,
     ProyectoEnEjecucionSerializer,
+)
+from .services.minutas_proyecto import (
+    asistir_redaccion_minuta,
+    generar_minuta_docx_bytes,
 )
 from .views import IsAdminOrDev
 
@@ -589,6 +596,33 @@ class ProyectoEnEjecucionViewSet(viewsets.ModelViewSet):
         proyecto.datos_base = datos_base
         proyecto.save(update_fields=["datos_base", "actualizado_en"])
         return Response(ProyectoEnEjecucionSerializer(self.get_queryset().get(pk=proyecto.pk)).data)
+
+    @action(detail=True, methods=["post"], url_path="asistir-minuta")
+    def asistir_minuta(self, request, pk=None):
+        proyecto = self.get_object()
+        titulo_hito = str(request.data.get("titulo_hito") or "MINUTA CEREMONIA INICIO DE OBRA").strip()
+        fecha_minuta = str(request.data.get("fecha_minuta") or date.today().isoformat()).strip()
+        notas_terreno = str(request.data.get("notas_terreno") or "").strip()
+        borrador = asistir_redaccion_minuta(
+            proyecto=proyecto,
+            titulo_hito=titulo_hito,
+            fecha_minuta=fecha_minuta,
+            notas_terreno=notas_terreno,
+        )
+        return Response(borrador)
+
+    @action(detail=True, methods=["post"], url_path="exportar-minuta-docx")
+    def exportar_minuta_docx(self, request, pk=None):
+        proyecto = self.get_object()
+        data = request.data if isinstance(request.data, dict) else {}
+        payload = generar_minuta_docx_bytes(proyecto, data)
+        slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(data.get("titulo_hito") or proyecto.nombre)).strip("_")[:45] or "minuta"
+        resp = HttpResponse(
+            payload,
+            content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        resp["Content-Disposition"] = f'attachment; filename="{slug}.docx"'
+        return resp
 
 
 class HitoProyectoEjecucionViewSet(viewsets.ModelViewSet):

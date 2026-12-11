@@ -8,6 +8,7 @@ import {
   ListChecks,
   Loader2,
   Milestone,
+  Pencil,
   Plus,
   Search,
   Trash2,
@@ -150,6 +151,33 @@ export default function AdminProyectosEjecucion() {
     notas: "",
   });
   const [guardandoAct, setGuardandoAct] = useState(false);
+
+  // Asistente y generador de Minutas
+  const [minutaForm, setMinutaForm] = useState({
+    titulo_hito: "MINUTA CEREMONIA INICIO DE OBRA",
+    fecha_minuta: "2026-12-18",
+    notas_terreno: "",
+    proyecto_nombre: "",
+    numero_familias: "",
+    comuna: "",
+    ubicacion: "",
+    programa: "D.S. N° 49 (V. y U.), de 2011.",
+    tipo_financiamiento: "",
+    monto_financiar: "",
+    descripcion_tecnica: "",
+    resena_historica: "",
+    situacion_actual: "",
+    situacion_social: "",
+    nudos_criticos: "",
+    alternativas_subsanacion: "",
+    ep_contacto: "",
+    eecc_contacto: "",
+    residente_contacto: "",
+    directivas: [],
+    fuente: "",
+  });
+  const [redactandoMinuta, setRedactandoMinuta] = useState(false);
+  const [exportandoMinuta, setExportandoMinuta] = useState(false);
 
   const proyectoActivo = useMemo(
     () => proyectos.find((p) => String(p.id) === String(proyectoId)) || null,
@@ -445,6 +473,61 @@ export default function AdminProyectosEjecucion() {
       setActividades((prev) => prev.filter((a) => a.id !== id));
     } catch {
       setAviso({ tipo: "error", texto: "No se pudo eliminar la actividad." });
+    }
+  }
+
+  async function handleAsistirMinuta() {
+    if (!proyectoActivo) return;
+    setRedactandoMinuta(true);
+    setAviso({ tipo: "", texto: "" });
+    try {
+      const res = await api.post(
+        `/admin/proyectos-ejecucion/proyectos/${proyectoActivo.id}/asistir-minuta/`,
+        {
+          titulo_hito: minutaForm.titulo_hito,
+          fecha_minuta: minutaForm.fecha_minuta,
+          notas_terreno: minutaForm.notas_terreno,
+        }
+      );
+      setMinutaForm((prev) => ({ ...prev, ...res.data }));
+      setAviso({
+        tipo: "ok",
+        texto:
+          res.data.fuente === "gemini"
+            ? "Borrador redactado con asistente sobre los datos vigentes del proyecto."
+            : "Borrador generado con los datos vigentes del proyecto.",
+      });
+    } catch {
+      setAviso({ tipo: "error", texto: "No se pudo generar el borrador de la minuta." });
+    } finally {
+      setRedactandoMinuta(false);
+    }
+  }
+
+  async function handleExportarMinutaDocx() {
+    if (!proyectoActivo) return;
+    setExportandoMinuta(true);
+    try {
+      const res = await api.post(
+        `/admin/proyectos-ejecucion/proyectos/${proyectoActivo.id}/exportar-minuta-docx/`,
+        minutaForm,
+        { responseType: "blob" }
+      );
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement("a");
+      a.href = url;
+      const slug = (minutaForm.titulo_hito || proyectoActivo.nombre)
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .slice(0, 40);
+      a.download = `${slug}_${minutaForm.fecha_minuta || "minuta"}.docx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      setAviso({ tipo: "error", texto: "No se pudo descargar el documento Word de la minuta." });
+    } finally {
+      setExportandoMinuta(false);
     }
   }
 
@@ -820,6 +903,7 @@ export default function AdminProyectosEjecucion() {
               { id: "hitos", label: `Hitos y Nodos (${hitos.length})`, icon: Milestone },
               { id: "documentos", label: `Documentación (${documentos.length})`, icon: FolderOpen },
               { id: "calendario", label: `Calendario (${actividades.length})`, icon: Calendar },
+              { id: "minutas", label: "Minutas", icon: FileText },
             ].map((t) => {
               const Icon = t.icon;
               const active = tab === t.id;
@@ -1872,6 +1956,139 @@ export default function AdminProyectosEjecucion() {
                   ))}
                 </div>
               )}
+            </div>
+          )}
+          {/* PESTAÑA 6: ASISTENTE Y GENERADOR DE MINUTAS */}
+          {tab === "minutas" && (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs space-y-3">
+                <div className="grid gap-2.5 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-1">
+                      Título del hito / Minuta
+                    </label>
+                    <input
+                      type="text"
+                      value={minutaForm.titulo_hito}
+                      onChange={(e) =>
+                        setMinutaForm((m) => ({ ...m, titulo_hito: e.target.value }))
+                      }
+                      placeholder="Ej. MINUTA CEREMONIA INICIO DE OBRA"
+                      className="w-full bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-1">
+                      Fecha del hito
+                    </label>
+                    <input
+                      type="date"
+                      value={minutaForm.fecha_minuta}
+                      onChange={(e) =>
+                        setMinutaForm((m) => ({ ...m, fecha_minuta: e.target.value }))
+                      }
+                      className="w-full bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-1">
+                    Apuntes o acuerdos del hito (opcional, para que el asistente los incorpore)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={minutaForm.notas_terreno}
+                    onChange={(e) =>
+                      setMinutaForm((m) => ({ ...m, notas_terreno: e.target.value }))
+                    }
+                    placeholder="Ej. Entrega material de terreno el 18-12-2026 con presencia de SERVIU, EP y Constructora Cimol. Se mantiene seguimiento a 50 familias de oferta y anexo 630 UF..."
+                    className="w-full bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleAsistirMinuta}
+                    disabled={redactandoMinuta}
+                    className="inline-flex items-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3.5 py-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+                  >
+                    {redactandoMinuta ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Pencil size={14} />
+                    )}
+                    Redactar borrador con asistente
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportarMinutaDocx}
+                    disabled={exportandoMinuta || !minutaForm.situacion_actual}
+                    className="inline-flex items-center gap-1.5 bg-white border border-zinc-300 text-zinc-900 hover:bg-zinc-50 text-[13px] font-medium rounded-md px-3.5 py-1.5 shadow-2xs cursor-pointer disabled:opacity-40"
+                  >
+                    {exportandoMinuta ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Download size={14} />
+                    )}
+                    Descargar Minuta (.docx)
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs space-y-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-1">
+                      Número de Familias
+                    </label>
+                    <input
+                      type="text"
+                      value={minutaForm.numero_familias}
+                      onChange={(e) =>
+                        setMinutaForm((m) => ({ ...m, numero_familias: e.target.value }))
+                      }
+                      className="w-full bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-1">
+                      Monto a Financiar / Contratado
+                    </label>
+                    <input
+                      type="text"
+                      value={minutaForm.monto_financiar}
+                      onChange={(e) =>
+                        setMinutaForm((m) => ({ ...m, monto_financiar: e.target.value }))
+                      }
+                      className="w-full bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                    />
+                  </div>
+                </div>
+
+                {[
+                  ["situacion_actual", "Situación actual del proyecto", 3],
+                  ["situacion_social", "Situación social", 3],
+                  ["nudos_criticos", "Nudos críticos vigentes", 4],
+                  ["alternativas_subsanacion", "Alternativas de subsanación / Acuerdos", 3],
+                ].map(([field, label, rows]) => (
+                  <div key={field}>
+                    <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-1">
+                      {label}
+                    </label>
+                    <textarea
+                      rows={rows}
+                      value={minutaForm[field]}
+                      onChange={(e) =>
+                        setMinutaForm((m) => ({ ...m, [field]: e.target.value }))
+                      }
+                      className="w-full bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                    />
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </>
