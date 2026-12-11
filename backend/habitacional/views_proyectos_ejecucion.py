@@ -270,8 +270,185 @@ def analizar_base_datos_proyecto(raw_bytes: bytes, filename: str) -> dict:
     for d in distribuciones:
         d.pop("_prioridad", None)
 
+    # --- INTELIGENCIA OPERATIVA DEL PROYECTO ---
+    def _find_col(*keywords: str) -> str | None:
+        for h in headers:
+            hl = h.lower()
+            if any(k in hl for k in keywords):
+                return h
+        return None
+
+    col_etapa = _find_col("etapa")
+    col_oferta = _find_col("nomina de oferta", "nómina de oferta", "oferta")
+    col_subir = _find_col("subir al sistema")
+    col_pend_doc = _find_col("pendientes documentos", "pendientes")
+    col_obs = _find_col("observaciones", "observación")
+    col_tipo_viv = _find_col("tipo de vivienda", "tipo vivienda")
+    col_disc = _find_col("discapacidad")
+    col_neuro = _find_col("neurodivergencia")
+    col_jire = _find_col("jire", "jjire", "campamento")
+    col_comite = _find_col("comité procedencia", "comite procedencia", "comite")
+    col_rsh = _find_col("rsh")
+    col_etnia = _find_col("etnia")
+    col_excepcion = _find_col("excepcion", "excepción")
+    col_sexo = _find_col("sexo")
+    col_banco = _find_col("banco")
+    col_comuna = _find_col("comuna")
+    col_rut = _find_col("rut")
+    col_nombre = _find_col("nombre")
+
+    row_dicts = [dict(zip(headers, row)) for row in rows_clean]
+
+    def _is_oferta(rd: dict) -> bool:
+        if not col_oferta:
+            return False
+        v = str(rd.get(col_oferta, "")).strip().upper()
+        return "OFERTA" in v or "PEND" in v
+
+    def _has_bloqueo(rd: dict) -> bool:
+        for c in (col_subir, col_pend_doc, col_obs):
+            if not c:
+                continue
+            val = str(rd.get(c, "")).strip()
+            if val and val.upper() not in {"OK", "NO", "SI", "SÍ", "-"}:
+                return True
+        return False
+
+    # 1. Matriz Etapa x Estado de Selección
+    matriz_etapas: list[dict] = []
+    if col_etapa:
+        etapas_map: dict[str, dict] = {}
+        for rd in row_dicts:
+            et = str(rd.get(col_etapa, "")).strip() or "Sin etapa"
+            if et not in etapas_map:
+                etapas_map[et] = {"etapa": et, "seleccionados": 0, "oferta": 0, "total": 0}
+            etapas_map[et]["total"] += 1
+            if _is_oferta(rd):
+                etapas_map[et]["oferta"] += 1
+            else:
+                etapas_map[et]["seleccionados"] += 1
+        for item in sorted(etapas_map.values(), key=lambda x: (len(x["etapa"]), x["etapa"])):
+            t = item["total"]
+            item["pct_seleccionado"] = round((item["seleccionados"] / t) * 100, 1) if t else 0
+            matriz_etapas.append(item)
+
+    # 2. Semáforo de Habilitación
+    semaforo = {
+        "seleccionados": 0,
+        "oferta_listos": 0,
+        "con_bloqueo": 0,
+    }
+    for rd in row_dicts:
+        bloqueo = _has_bloqueo(rd)
+        oferta = _is_oferta(rd)
+        if bloqueo:
+            semaforo["con_bloqueo"] += 1
+        elif oferta:
+            semaforo["oferta_listos"] += 1
+        else:
+            semaforo["seleccionados"] += 1
+
+    # 3. Radar Social y Subsidios Especiales
+    def _match_movilidad(rd: dict) -> bool:
+        txt = " ".join(
+            str(rd.get(c, "")).upper() for c in (col_tipo_viv, col_disc, col_obs) if c
+        )
+        return "MOVILIDAD REDUCIDA" in txt
+
+    def _match_disc(rd: dict) -> bool:
+        v_d = str(rd.get(col_disc, "")).strip().upper() if col_disc else ""
+        v_t = str(rd.get(col_tipo_viv, "")).strip().upper() if col_tipo_viv else ""
+        return v_d.startswith("SI") or "DISCAPACIDAD" in v_t or "DISC " in v_t
+
+    def _match_neuro(rd: dict) -> bool:
+        v_n = str(rd.get(col_neuro, "")).strip().upper() if col_neuro else ""
+        v_t = str(rd.get(col_tipo_viv, "")).strip().upper() if col_tipo_viv else ""
+        return v_n.startswith("SI") or "NEURODIVERG" in v_t
+
+    def _match_grupo_fam(rd: dict) -> bool:
+        v_t = str(rd.get(col_tipo_viv, "")).strip().upper() if col_tipo_viv else ""
+        v_e = str(rd.get(col_excepcion, "")).strip().upper() if col_excepcion else ""
+        return "GRUPO FAMILIAR" in v_t or "GRUPO FAMILIAR" in v_e
+
+    def _match_jire(rd: dict) -> bool:
+        v_j = str(rd.get(col_jire, "")).strip().upper() if col_jire else ""
+        v_c = str(rd.get(col_comite, "")).strip().upper() if col_comite else ""
+        return v_j.startswith("SI") or "JIRE" in v_c
+
+    def _match_rsh_40(rd: dict) -> bool:
+        if not col_rsh:
+            return False
+        n = _parse_number(str(rd.get(col_rsh, "")))
+        return n is not None and n <= 40
+
+    def _match_etnia(rd: dict) -> bool:
+        v_et = str(rd.get(col_etnia, "")).strip().upper() if col_etnia else ""
+        v_ex = str(rd.get(col_excepcion, "")).strip().upper() if col_excepcion else ""
+        return (bool(v_et) and v_et not in {"NO", "NINGUNA", "NINGUNO", "-"}) or (
+            "INDIGENA" in v_ex or "MAPUCHE" in v_ex
+        )
+
+    radar_social = [
+        {"id": "movilidad", "label": "Movilidad reducida", "total": sum(1 for r in row_dicts if _match_movilidad(r))},
+        {"id": "discapacidad", "label": "Discapacidad", "total": sum(1 for r in row_dicts if _match_disc(r))},
+        {"id": "neurodivergencia", "label": "Neurodivergencia", "total": sum(1 for r in row_dicts if _match_neuro(r))},
+        {"id": "grupo_familiar", "label": "Grupo Familiar", "total": sum(1 for r in row_dicts if _match_grupo_fam(r))},
+        {"id": "jire", "label": "Campamento Jiré", "total": sum(1 for r in row_dicts if _match_jire(r))},
+        {"id": "rsh_40", "label": "RSH <= 40%", "total": sum(1 for r in row_dicts if _match_rsh_40(r))},
+        {"id": "etnia", "label": "Pueblos Originarios", "total": sum(1 for r in row_dicts if _match_etnia(r))},
+    ]
+    radar_social = [r for r in radar_social if r["total"] > 0]
+
+    # 4. Detector de Higiene de Datos
+    higiene_datos: list[dict] = []
+    if col_sexo:
+        bad_sexo = sum(
+            1 for r in row_dicts
+            if str(r.get(col_sexo, "")).strip().upper() not in {"F", "M", ""}
+        )
+        if bad_sexo:
+            higiene_datos.append({
+                "id": "bad_sexo",
+                "columna": col_sexo,
+                "descripcion": "Valores no estándar en Sexo (distintos de F/M)",
+                "total": bad_sexo,
+            })
+    if col_banco:
+        bad_banco = sum(
+            1 for r in row_dicts
+            if str(r.get(col_banco, "")).strip().upper() in {"", "FALTA", "SIN DATO", "NO"}
+        )
+        if bad_banco:
+            higiene_datos.append({
+                "id": "bad_banco",
+                "columna": col_banco,
+                "descripcion": "Registros sin banco o marcados como FALTA",
+                "total": bad_banco,
+            })
+    if col_comuna:
+        bad_comuna = sum(
+            1 for r in row_dicts
+            if any(err in str(r.get(col_comuna, "")).strip().upper() for err in ("LONCHOCHE", "LONCCCHE"))
+        )
+        if bad_comuna:
+            higiene_datos.append({
+                "id": "bad_comuna",
+                "columna": col_comuna,
+                "descripcion": "Errores tipográficos en Comuna (ej. LONCHOCHE)",
+                "total": bad_comuna,
+            })
+    if col_rut:
+        bad_rut = sum(1 for r in row_dicts if not str(r.get(col_rut, "")).strip())
+        if bad_rut:
+            higiene_datos.append({
+                "id": "bad_rut",
+                "columna": col_rut,
+                "descripcion": "Registros sin RUT informado",
+                "total": bad_rut,
+            })
+
     preview_limit = 450
-    preview_rows = [dict(zip(headers, row)) for row in rows_clean[:preview_limit]]
+    preview_rows = row_dicts[:preview_limit]
 
     return {
         "nombre_archivo": filename,
@@ -280,11 +457,77 @@ def analizar_base_datos_proyecto(raw_bytes: bytes, filename: str) -> dict:
         "total_filas": total_filas,
         "total_columnas": total_columnas,
         "columnas": headers,
+        "meta_columnas": {
+            "etapa": col_etapa,
+            "oferta": col_oferta,
+            "subir": col_subir,
+            "pendientes": col_pend_doc,
+            "observaciones": col_obs,
+            "tipo_vivienda": col_tipo_viv,
+            "discapacidad": col_disc,
+            "neurodivergencia": col_neuro,
+            "jire": col_jire,
+            "comite": col_comite,
+            "rsh": col_rsh,
+            "etnia": col_etnia,
+            "excepcion": col_excepcion,
+            "sexo": col_sexo,
+            "banco": col_banco,
+            "comuna": col_comuna,
+            "rut": col_rut,
+            "nombre": col_nombre,
+        },
+        "matriz_etapas": matriz_etapas,
+        "semaforo_habilitacion": semaforo,
+        "radar_social": radar_social,
+        "higiene_datos": higiene_datos,
         "distribuciones": distribuciones[:8],
         "metricas_numericas": metricas_numericas[:4],
         "alertas_observaciones": alertas_observaciones[:4],
         "preview_truncado": total_filas > preview_limit,
         "filas": preview_rows,
+    }
+
+
+def _calcular_comparativo_bases(anterior: dict | None, nueva: dict) -> dict | None:
+    if not anterior or not anterior.get("filas"):
+        return None
+    meta_prev = anterior.get("meta_columnas") or {}
+    meta_new = nueva.get("meta_columnas") or {}
+
+    def _key_for(rd: dict, meta: dict) -> str:
+        c_rut = meta.get("rut") or "RUT"
+        c_nom = meta.get("nombre") or "NOMBRE"
+        rut_val = str(rd.get(c_rut, "")).strip().upper()
+        if rut_val:
+            return f"R:{rut_val}"
+        return f"N:{str(rd.get(c_nom, '')).strip().upper()}"
+
+    prev_map = {_key_for(r, meta_prev): r for r in anterior.get("filas", []) if _key_for(r, meta_prev) not in {"R:", "N:"}}
+    new_map = {_key_for(r, meta_new): r for r in nueva.get("filas", []) if _key_for(r, meta_new) not in {"R:", "N:"}}
+
+    nuevos = len(set(new_map.keys()) - set(prev_map.keys()))
+    retirados = len(set(prev_map.keys()) - set(new_map.keys()))
+
+    col_of_prev = meta_prev.get("oferta")
+    col_of_new = meta_new.get("oferta")
+    pasaron_a_ok = 0
+    if col_of_prev and col_of_new:
+        for k in set(prev_map.keys()) & set(new_map.keys()):
+            was_of = "OFERTA" in str(prev_map[k].get(col_of_prev, "")).upper()
+            now_of = "OFERTA" in str(new_map[k].get(col_of_new, "")).upper()
+            if was_of and not now_of:
+                pasaron_a_ok += 1
+
+    return {
+        "archivo_anterior": anterior.get("nombre_archivo", ""),
+        "fecha_anterior": anterior.get("actualizado_en", ""),
+        "total_anterior": anterior.get("total_filas", 0),
+        "total_actual": nueva.get("total_filas", 0),
+        "diferencia_filas": (nueva.get("total_filas", 0) or 0) - (anterior.get("total_filas", 0) or 0),
+        "nuevos": nuevos,
+        "retirados": retirados,
+        "pasaron_a_seleccionados": pasaron_a_ok,
     }
 
 
@@ -332,6 +575,9 @@ class ProyectoEnEjecucionViewSet(viewsets.ModelViewSet):
             )
         try:
             datos_base = analizar_base_datos_proyecto(archivo.read(), archivo.name)
+            comparativo = _calcular_comparativo_bases(proyecto.datos_base, datos_base)
+            if comparativo:
+                datos_base["comparativo_anterior"] = comparativo
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as exc:

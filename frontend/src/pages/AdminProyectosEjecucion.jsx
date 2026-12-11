@@ -105,6 +105,7 @@ export default function AdminProyectosEjecucion() {
   const [subiendoBase, setSubiendoBase] = useState(false);
   const [busquedaBase, setBusquedaBase] = useState("");
   const [filtroColumna, setFiltroColumna] = useState(null); // { columna, valor }
+  const [filtroInteligente, setFiltroInteligente] = useState(null); // { tipo, id, label, extra }
   const busquedaBaseDebounced = useDebounce(busquedaBase, 180);
 
   // Formularios rápidos
@@ -160,6 +161,7 @@ export default function AdminProyectosEjecucion() {
       setAvanceFisicoInput(String(proyectoActivo.avance_fisico_pct ?? "0"));
       setAvanceFinancieroInput(String(proyectoActivo.avance_financiero_pct ?? "0"));
       setFiltroColumna(null);
+      setFiltroInteligente(null);
       setBusquedaBase("");
     }
   }, [proyectoActivo?.id, proyectoActivo?.avance_fisico_pct, proyectoActivo?.avance_financiero_pct]);
@@ -266,6 +268,7 @@ export default function AdminProyectosEjecucion() {
       setProyectos((prev) => prev.map((p) => (p.id === proyectoActivo.id ? res.data : p)));
       setArchivoBase(null);
       setFiltroColumna(null);
+      setFiltroInteligente(null);
       setAviso({
         tipo: "ok",
         texto: `Base actualizada: ${res.data.datos_base?.total_filas ?? 0} registros procesados.`,
@@ -448,6 +451,7 @@ export default function AdminProyectosEjecucion() {
   const datosBase = proyectoActivo?.datos_base || {};
   const columnasBase = datosBase.columnas || [];
   const totalFilasBase = datosBase.total_filas || 0;
+  const metaCols = datosBase.meta_columnas || {};
 
   const filasBase = useMemo(() => {
     let raw = datosBase.filas || [];
@@ -456,12 +460,110 @@ export default function AdminProyectosEjecucion() {
         (row) => String(row[filtroColumna.columna] || "").trim() === filtroColumna.valor
       );
     }
+    if (filtroInteligente) {
+      const isOferta = (r) => {
+        if (!metaCols.oferta) return false;
+        const v = String(r[metaCols.oferta] || "").trim().toUpperCase();
+        return v.includes("OFERTA") || v.includes("PEND");
+      };
+      const hasBloqueo = (r) => {
+        for (const c of [metaCols.subir, metaCols.pendientes, metaCols.observaciones]) {
+          if (!c) continue;
+          const v = String(r[c] || "").trim();
+          if (v && !["OK", "NO", "SI", "SÍ", "-"].includes(v.toUpperCase())) return true;
+        }
+        return false;
+      };
+      if (filtroInteligente.tipo === "etapa_estado") {
+        raw = raw.filter((r) => {
+          const et = String(r[metaCols.etapa] || "").trim() || "Sin etapa";
+          if (et !== filtroInteligente.extra.etapa) return false;
+          if (filtroInteligente.extra.estado === "seleccionados") return !isOferta(r);
+          if (filtroInteligente.extra.estado === "oferta") return isOferta(r);
+          return true;
+        });
+      } else if (filtroInteligente.tipo === "semaforo") {
+        raw = raw.filter((r) => {
+          const b = hasBloqueo(r);
+          const o = isOferta(r);
+          if (filtroInteligente.id === "con_bloqueo") return b;
+          if (filtroInteligente.id === "oferta_listos") return !b && o;
+          return !b && !o;
+        });
+      } else if (filtroInteligente.tipo === "radar") {
+        raw = raw.filter((r) => {
+          const id = filtroInteligente.id;
+          if (id === "movilidad") {
+            const txt = [metaCols.tipo_vivienda, metaCols.discapacidad, metaCols.observaciones]
+              .filter(Boolean)
+              .map((c) => String(r[c] || "").toUpperCase())
+              .join(" ");
+            return txt.includes("MOVILIDAD REDUCIDA");
+          }
+          if (id === "discapacidad") {
+            const vd = String(r[metaCols.discapacidad] || "").trim().toUpperCase();
+            const vt = String(r[metaCols.tipo_vivienda] || "").trim().toUpperCase();
+            return vd.startsWith("SI") || vt.includes("DISCAPACIDAD") || vt.includes("DISC ");
+          }
+          if (id === "neurodivergencia") {
+            const vn = String(r[metaCols.neurodivergencia] || "").trim().toUpperCase();
+            const vt = String(r[metaCols.tipo_vivienda] || "").trim().toUpperCase();
+            return vn.startsWith("SI") || vt.includes("NEURODIVERG");
+          }
+          if (id === "grupo_familiar") {
+            const vt = String(r[metaCols.tipo_vivienda] || "").trim().toUpperCase();
+            const ve = String(r[metaCols.excepcion] || "").trim().toUpperCase();
+            return vt.includes("GRUPO FAMILIAR") || ve.includes("GRUPO FAMILIAR");
+          }
+          if (id === "jire") {
+            const vj = String(r[metaCols.jire] || "").trim().toUpperCase();
+            const vc = String(r[metaCols.comite] || "").trim().toUpperCase();
+            return vj.startsWith("SI") || vc.includes("JIRE");
+          }
+          if (id === "rsh_40") {
+            const rawRsh = String(r[metaCols.rsh] || "").replace(",", ".");
+            const n = parseFloat(rawRsh);
+            return !Number.isNaN(n) && n <= 40;
+          }
+          if (id === "etnia") {
+            const vet = String(r[metaCols.etnia] || "").trim().toUpperCase();
+            const vex = String(r[metaCols.excepcion] || "").trim().toUpperCase();
+            return (
+              (vet && !["NO", "NINGUNA", "NINGUNO", "-"].includes(vet)) ||
+              vex.includes("INDIGENA") ||
+              vex.includes("MAPUCHE")
+            );
+          }
+          return true;
+        });
+      } else if (filtroInteligente.tipo === "higiene") {
+        raw = raw.filter((r) => {
+          const id = filtroInteligente.id;
+          if (id === "bad_sexo") {
+            const v = String(r[metaCols.sexo] || "").trim().toUpperCase();
+            return v !== "" && v !== "F" && v !== "M";
+          }
+          if (id === "bad_banco") {
+            const v = String(r[metaCols.banco] || "").trim().toUpperCase();
+            return ["", "FALTA", "SIN DATO", "NO"].includes(v);
+          }
+          if (id === "bad_comuna") {
+            const v = String(r[metaCols.comuna] || "").trim().toUpperCase();
+            return v.includes("LONCHOCHE") || v.includes("LONCCCHE");
+          }
+          if (id === "bad_rut") {
+            return !String(r[metaCols.rut] || "").trim();
+          }
+          return true;
+        });
+      }
+    }
     const q = busquedaBaseDebounced.trim().toLowerCase();
     if (!q) return raw;
     return raw.filter((row) =>
       Object.values(row).some((v) => String(v || "").toLowerCase().includes(q))
     );
-  }, [datosBase.filas, filtroColumna, busquedaBaseDebounced]);
+  }, [datosBase.filas, metaCols, filtroColumna, filtroInteligente, busquedaBaseDebounced]);
 
   const docsFiltrados = useMemo(() => {
     const q = busquedaDoc.trim().toLowerCase();
@@ -760,6 +862,265 @@ export default function AdminProyectosEjecucion() {
                 </button>
               </form>
 
+              {/* Comparativo con carga anterior (Diff) */}
+              {datosBase.comparativo_anterior && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2 text-xs text-zinc-600">
+                  <span>
+                    Comparativo vs{" "}
+                    <strong className="text-zinc-900">
+                      {datosBase.comparativo_anterior.archivo_anterior || "carga anterior"}
+                    </strong>
+                  </span>
+                  <div className="flex flex-wrap items-center gap-4 font-mono text-xs tnum">
+                    <span>
+                      Diferencia:{" "}
+                      <strong className="text-zinc-900">
+                        {datosBase.comparativo_anterior.diferencia_filas >= 0 ? "+" : ""}
+                        {datosBase.comparativo_anterior.diferencia_filas}
+                      </strong>
+                    </span>
+                    <span>
+                      Nuevos: <strong className="text-emerald-700">+{datosBase.comparativo_anterior.nuevos}</strong>
+                    </span>
+                    <span>
+                      Retirados: <strong className="text-rose-700">-{datosBase.comparativo_anterior.retirados}</strong>
+                    </span>
+                    <span>
+                      Pasaron a Seleccionados:{" "}
+                      <strong className="text-zinc-900">
+                        {datosBase.comparativo_anterior.pasaron_a_seleccionados}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Matriz Etapa x Selección + Semáforo de Habilitación */}
+              {(datosBase.matriz_etapas?.length > 0 || datosBase.semaforo_habilitacion) && (
+                <div className="grid gap-3 lg:grid-cols-3">
+                  {datosBase.matriz_etapas?.length > 0 && (
+                    <div className="lg:col-span-2 rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden">
+                      <div className="border-b border-zinc-100 px-3.5 py-2 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                        Matriz Etapa × Estado de Selección (clic para filtrar)
+                      </div>
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-zinc-100 bg-zinc-50/60 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                            <th className="px-3.5 py-2">Etapa</th>
+                            <th className="px-3.5 py-2 text-right">Seleccionados</th>
+                            <th className="px-3.5 py-2 text-right">Nómina Oferta</th>
+                            <th className="px-3.5 py-2 text-right">Total</th>
+                            <th className="px-3.5 py-2 text-right">Completitud</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-zinc-100 font-mono tnum">
+                          {datosBase.matriz_etapas.map((row) => (
+                            <tr key={row.etapa} className="hover:bg-zinc-50/70">
+                              <td className="px-3.5 py-2 font-sans font-medium text-zinc-900">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setFiltroInteligente({
+                                      tipo: "etapa_estado",
+                                      id: `et_${row.etapa}_all`,
+                                      label: `Etapa ${row.etapa}`,
+                                      extra: { etapa: row.etapa, estado: "todos" },
+                                    })
+                                  }
+                                  className="hover:underline cursor-pointer"
+                                >
+                                  Etapa {row.etapa}
+                                </button>
+                              </td>
+                              <td className="px-3.5 py-2 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setFiltroInteligente({
+                                      tipo: "etapa_estado",
+                                      id: `et_${row.etapa}_ok`,
+                                      label: `Etapa ${row.etapa} · Seleccionados`,
+                                      extra: { etapa: row.etapa, estado: "seleccionados" },
+                                    })
+                                  }
+                                  className="text-emerald-700 hover:underline cursor-pointer"
+                                >
+                                  {row.seleccionados}
+                                </button>
+                              </td>
+                              <td className="px-3.5 py-2 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setFiltroInteligente({
+                                      tipo: "etapa_estado",
+                                      id: `et_${row.etapa}_of`,
+                                      label: `Etapa ${row.etapa} · Oferta`,
+                                      extra: { etapa: row.etapa, estado: "oferta" },
+                                    })
+                                  }
+                                  className="text-amber-700 hover:underline cursor-pointer"
+                                >
+                                  {row.oferta}
+                                </button>
+                              </td>
+                              <td className="px-3.5 py-2 text-right font-semibold text-zinc-900">
+                                {row.total}
+                              </td>
+                              <td className="px-3.5 py-2 text-right text-zinc-600">
+                                {row.pct_seleccionado}%
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {datosBase.semaforo_habilitacion && (
+                    <div className="rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs space-y-2">
+                      <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                        Semáforo de Habilitación
+                      </div>
+                      <div className="space-y-1.5">
+                        {[
+                          {
+                            id: "seleccionados",
+                            label: "Seleccionados sin bloqueo",
+                            dot: "emerald",
+                            val: datosBase.semaforo_habilitacion.seleccionados,
+                          },
+                          {
+                            id: "oferta_listos",
+                            label: "En Oferta listos para carga",
+                            dot: "amber",
+                            val: datosBase.semaforo_habilitacion.oferta_listos,
+                          },
+                          {
+                            id: "con_bloqueo",
+                            label: "Con observación o bloqueo",
+                            dot: "rose",
+                            val: datosBase.semaforo_habilitacion.con_bloqueo,
+                          },
+                        ].map((s) => {
+                          const active =
+                            filtroInteligente?.tipo === "semaforo" && filtroInteligente?.id === s.id;
+                          return (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() =>
+                                setFiltroInteligente(
+                                  active ? null : { tipo: "semaforo", id: s.id, label: s.label }
+                                )
+                              }
+                              className={`flex w-full items-center justify-between rounded-md border px-3 py-2 text-xs transition-colors cursor-pointer ${
+                                active
+                                  ? "border-zinc-900 bg-zinc-900 text-white"
+                                  : "border-zinc-200/70 bg-zinc-50/50 text-zinc-700 hover:bg-zinc-50"
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                <StatusDot color={s.dot} />
+                                {s.label}
+                              </span>
+                              <span className="font-mono font-semibold tnum">{s.val}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Radar Social y Higiene de Datos */}
+              {(datosBase.radar_social?.length > 0 || datosBase.higiene_datos?.length > 0) && (
+                <div className="grid gap-3 lg:grid-cols-3">
+                  {datosBase.radar_social?.length > 0 && (
+                    <div className="lg:col-span-2 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs space-y-2">
+                      <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                        Radar Social y Subsidios Especiales (clic para filtrar)
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        {datosBase.radar_social.map((item) => {
+                          const active =
+                            filtroInteligente?.tipo === "radar" && filtroInteligente?.id === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() =>
+                                setFiltroInteligente(
+                                  active
+                                    ? null
+                                    : { tipo: "radar", id: item.id, label: item.label }
+                                )
+                              }
+                              className={`rounded-md border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                                active
+                                  ? "border-zinc-900 bg-zinc-900 text-white"
+                                  : "border-zinc-200/70 bg-zinc-50/50 hover:bg-zinc-50"
+                              }`}
+                            >
+                              <div
+                                className={`text-[11px] truncate ${
+                                  active ? "text-zinc-300" : "text-zinc-500"
+                                }`}
+                              >
+                                {item.label}
+                              </div>
+                              <div className="mt-0.5 font-mono text-sm font-semibold tnum">
+                                {item.total}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {datosBase.higiene_datos?.length > 0 && (
+                    <div className="rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs space-y-2">
+                      <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                        Higiene de Datos (Pre-Umbral)
+                      </div>
+                      <div className="space-y-1.5">
+                        {datosBase.higiene_datos.map((h) => {
+                          const active =
+                            filtroInteligente?.tipo === "higiene" && filtroInteligente?.id === h.id;
+                          return (
+                            <button
+                              key={h.id}
+                              type="button"
+                              onClick={() =>
+                                setFiltroInteligente(
+                                  active
+                                    ? null
+                                    : { tipo: "higiene", id: h.id, label: `Higiene: ${h.columna}` }
+                                )
+                              }
+                              className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer ${
+                                active
+                                  ? "border-zinc-900 bg-zinc-900 text-white"
+                                  : "border-zinc-200/70 bg-white hover:bg-zinc-50"
+                              }`}
+                            >
+                              <span className="truncate" title={h.descripcion}>
+                                {h.descripcion}
+                              </span>
+                              <span className="shrink-0 font-mono font-semibold tnum">
+                                {h.total}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Distribuciones interactivas con barras proporcionales */}
               {datosBase.distribuciones?.length > 0 && (
                 <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
@@ -875,6 +1236,16 @@ export default function AdminProyectosEjecucion() {
                           className="inline-flex items-center gap-1 rounded bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-white cursor-pointer"
                         >
                           {filtroColumna.columna}: {filtroColumna.valor}
+                          <X size={11} />
+                        </button>
+                      )}
+                      {filtroInteligente && (
+                        <button
+                          type="button"
+                          onClick={() => setFiltroInteligente(null)}
+                          className="inline-flex items-center gap-1 rounded bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-white cursor-pointer"
+                        >
+                          {filtroInteligente.label}
                           <X size={11} />
                         </button>
                       )}
