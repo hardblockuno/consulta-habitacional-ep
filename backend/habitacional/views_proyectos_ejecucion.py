@@ -220,7 +220,25 @@ def analizar_base_datos_proyecto(raw_bytes: bytes, filename: str) -> dict:
         ):
             if any(
                 k in col_low
-                for k in ("rut", "run", "folio", "cuenta", "telefono", "fono", "id", "n°", "nº", "edad")
+                for k in (
+                    "rut",
+                    "run",
+                    "dv",
+                    "digito",
+                    "dígito",
+                    "folio",
+                    "cuenta",
+                    "telefono",
+                    "fono",
+                    "id",
+                    "n°",
+                    "nº",
+                    "edad",
+                    "año",
+                    "codigo",
+                    "código",
+                    "rol",
+                )
             ):
                 continue
             metricas_numericas.append(
