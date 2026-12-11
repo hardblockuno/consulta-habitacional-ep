@@ -14,7 +14,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
 import { api } from "../api/client.js";
 import { useDebounce } from "../hooks/useDebounce.js";
@@ -27,25 +27,58 @@ function StatusDot({ color = "zinc" }) {
     rose: "bg-rose-500",
     zinc: "bg-zinc-400",
   };
-  return <span className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${palette[color] || palette.zinc}`} />;
+  return (
+    <span
+      className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${palette[color] || palette.zinc}`}
+    />
+  );
 }
 
-function diasDesde(fechaStr) {
+function diasEntre(fechaA, fechaB) {
+  if (!fechaA || !fechaB) return null;
+  const a = new Date(`${fechaA}T00:00:00`);
+  const b = new Date(`${fechaB}T00:00:00`);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return null;
+  return Math.floor((b - a) / (1000 * 60 * 60 * 24));
+}
+
+function diasDesdeHoy(fechaStr) {
   if (!fechaStr) return null;
-  const inicio = new Date(`${fechaStr}T00:00:00`);
-  if (Number.isNaN(inicio.getTime())) return null;
   const hoy = new Date();
   hoy.setHours(0, 0, 0, 0);
-  const diff = Math.floor((hoy - inicio) / (1000 * 60 * 60 * 24));
-  return diff;
+  const target = new Date(`${fechaStr}T00:00:00`);
+  if (Number.isNaN(target.getTime())) return null;
+  return Math.floor((hoy - target) / (1000 * 60 * 60 * 24));
+}
+
+function formatMonthYear(fechaStr) {
+  if (!fechaStr) return "Sin fecha";
+  const d = new Date(`${fechaStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return fechaStr;
+  return d.toLocaleDateString("es-CL", { month: "long", year: "numeric" });
+}
+
+function formatDayShort(fechaStr) {
+  if (!fechaStr) return { day: "—", month: "" };
+  const d = new Date(`${fechaStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return { day: "—", month: "" };
+  return {
+    day: String(d.getDate()).padStart(2, "0"),
+    month: d.toLocaleDateString("es-CL", { month: "short" }).replace(".", "").toUpperCase(),
+  };
 }
 
 export default function AdminProyectosEjecucion() {
+  const tableCaptionId = useId();
   const [proyectos, setProyectos] = useState([]);
   const [proyectoId, setProyectoId] = useState("");
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("base_datos");
   const [aviso, setAviso] = useState({ tipo: "", texto: "" });
+
+  // Edición rápida de avances en cabecera
+  const [avanceFisicoInput, setAvanceFisicoInput] = useState("0");
+  const [avanceFinancieroInput, setAvanceFinancieroInput] = useState("0");
 
   // Modal nuevo proyecto
   const [modalProyecto, setModalProyecto] = useState(false);
@@ -71,9 +104,20 @@ export default function AdminProyectosEjecucion() {
   const [archivoBase, setArchivoBase] = useState(null);
   const [subiendoBase, setSubiendoBase] = useState(false);
   const [busquedaBase, setBusquedaBase] = useState("");
-  const busquedaBaseDebounced = useDebounce(busquedaBase, 200);
+  const [filtroColumna, setFiltroColumna] = useState(null); // { columna, valor }
+  const busquedaBaseDebounced = useDebounce(busquedaBase, 180);
 
   // Formularios rápidos
+  const [formPend, setFormPend] = useState({
+    titulo: "",
+    prioridad: "alta",
+    fecha_limite: "",
+    responsable: "",
+    detalle: "",
+  });
+  const [filtroPendiente, setFiltroPendiente] = useState("activos");
+  const [guardandoPend, setGuardandoPend] = useState(false);
+
   const [formHito, setFormHito] = useState({
     titulo: "",
     fecha: "",
@@ -92,6 +136,7 @@ export default function AdminProyectosEjecucion() {
   });
   const [archivoDoc, setArchivoDoc] = useState(null);
   const [filtroJerarquia, setFiltroJerarquia] = useState("todas");
+  const [busquedaDoc, setBusquedaDoc] = useState("");
   const [subiendoDoc, setSubiendoDoc] = useState(false);
 
   const [formAct, setFormAct] = useState({
@@ -105,20 +150,19 @@ export default function AdminProyectosEjecucion() {
   });
   const [guardandoAct, setGuardandoAct] = useState(false);
 
-  const [formPend, setFormPend] = useState({
-    titulo: "",
-    prioridad: "alta",
-    fecha_limite: "",
-    responsable: "",
-    detalle: "",
-  });
-  const [filtroPendiente, setFiltroPendiente] = useState("activos");
-  const [guardandoPend, setGuardandoPend] = useState(false);
-
   const proyectoActivo = useMemo(
     () => proyectos.find((p) => String(p.id) === String(proyectoId)) || null,
     [proyectos, proyectoId]
   );
+
+  useEffect(() => {
+    if (proyectoActivo) {
+      setAvanceFisicoInput(String(proyectoActivo.avance_fisico_pct ?? "0"));
+      setAvanceFinancieroInput(String(proyectoActivo.avance_financiero_pct ?? "0"));
+      setFiltroColumna(null);
+      setBusquedaBase("");
+    }
+  }, [proyectoActivo?.id, proyectoActivo?.avance_fisico_pct, proyectoActivo?.avance_financiero_pct]);
 
   const cargarProyectos = useCallback(async (selectId = null) => {
     setLoading(true);
@@ -202,7 +246,6 @@ export default function AdminProyectosEjecucion() {
     try {
       const res = await api.patch(`/admin/proyectos-ejecucion/proyectos/${proyectoActivo.id}/`, campos);
       setProyectos((prev) => prev.map((p) => (p.id === proyectoActivo.id ? res.data : p)));
-      setAviso({ tipo: "ok", texto: "Datos de obra actualizados." });
     } catch {
       setAviso({ tipo: "error", texto: "No se pudo actualizar el proyecto." });
     }
@@ -222,9 +265,10 @@ export default function AdminProyectosEjecucion() {
       );
       setProyectos((prev) => prev.map((p) => (p.id === proyectoActivo.id ? res.data : p)));
       setArchivoBase(null);
+      setFiltroColumna(null);
       setAviso({
         tipo: "ok",
-        texto: `Base de datos actualizada: ${res.data.datos_base?.total_filas ?? 0} registros procesados.`,
+        texto: `Base actualizada: ${res.data.datos_base?.total_filas ?? 0} registros procesados.`,
       });
     } catch (err) {
       setAviso({
@@ -233,6 +277,45 @@ export default function AdminProyectosEjecucion() {
       });
     } finally {
       setSubiendoBase(false);
+    }
+  }
+
+  async function handleCrearPendiente(e) {
+    e.preventDefault();
+    if (!proyectoActivo || !formPend.titulo.trim()) return;
+    setGuardandoPend(true);
+    try {
+      const res = await api.post("/admin/proyectos-ejecucion/pendientes/", {
+        ...formPend,
+        fecha_limite: formPend.fecha_limite || null,
+        proyecto: proyectoActivo.id,
+      });
+      setPendientes((prev) => [res.data, ...prev]);
+      setFormPend({ titulo: "", prioridad: "alta", fecha_limite: "", responsable: "", detalle: "" });
+    } catch {
+      setAviso({ tipo: "error", texto: "No se pudo crear el pendiente." });
+    } finally {
+      setGuardandoPend(false);
+    }
+  }
+
+  async function handleCambiarEstadoPendiente(item, nuevoEstado) {
+    try {
+      const res = await api.patch(`/admin/proyectos-ejecucion/pendientes/${item.id}/`, {
+        estado: nuevoEstado,
+      });
+      setPendientes((prev) => prev.map((p) => (p.id === item.id ? res.data : p)));
+    } catch {
+      setAviso({ tipo: "error", texto: "No se pudo actualizar el pendiente." });
+    }
+  }
+
+  async function handleEliminarPendiente(id) {
+    try {
+      await api.delete(`/admin/proyectos-ejecucion/pendientes/${id}/`);
+      setPendientes((prev) => prev.filter((p) => p.id !== id));
+    } catch {
+      setAviso({ tipo: "error", texto: "No se pudo eliminar el pendiente." });
     }
   }
 
@@ -362,60 +445,35 @@ export default function AdminProyectosEjecucion() {
     }
   }
 
-  async function handleCrearPendiente(e) {
-    e.preventDefault();
-    if (!proyectoActivo || !formPend.titulo.trim()) return;
-    setGuardandoPend(true);
-    try {
-      const res = await api.post("/admin/proyectos-ejecucion/pendientes/", {
-        ...formPend,
-        fecha_limite: formPend.fecha_limite || null,
-        proyecto: proyectoActivo.id,
-      });
-      setPendientes((prev) => [res.data, ...prev]);
-      setFormPend({ titulo: "", prioridad: "alta", fecha_limite: "", responsable: "", detalle: "" });
-    } catch {
-      setAviso({ tipo: "error", texto: "No se pudo crear el pendiente." });
-    } finally {
-      setGuardandoPend(false);
-    }
-  }
-
-  async function handleCambiarEstadoPendiente(item, nuevoEstado) {
-    try {
-      const res = await api.patch(`/admin/proyectos-ejecucion/pendientes/${item.id}/`, {
-        estado: nuevoEstado,
-      });
-      setPendientes((prev) => prev.map((p) => (p.id === item.id ? res.data : p)));
-    } catch {
-      setAviso({ tipo: "error", texto: "No se pudo actualizar el pendiente." });
-    }
-  }
-
-  async function handleEliminarPendiente(id) {
-    try {
-      await api.delete(`/admin/proyectos-ejecucion/pendientes/${id}/`);
-      setPendientes((prev) => prev.filter((p) => p.id !== id));
-    } catch {
-      setAviso({ tipo: "error", texto: "No se pudo eliminar el pendiente." });
-    }
-  }
-
   const datosBase = proyectoActivo?.datos_base || {};
   const columnasBase = datosBase.columnas || [];
+  const totalFilasBase = datosBase.total_filas || 0;
+
   const filasBase = useMemo(() => {
-    const raw = datosBase.filas || [];
+    let raw = datosBase.filas || [];
+    if (filtroColumna) {
+      raw = raw.filter(
+        (row) => String(row[filtroColumna.columna] || "").trim() === filtroColumna.valor
+      );
+    }
     const q = busquedaBaseDebounced.trim().toLowerCase();
     if (!q) return raw;
     return raw.filter((row) =>
       Object.values(row).some((v) => String(v || "").toLowerCase().includes(q))
     );
-  }, [datosBase.filas, busquedaBaseDebounced]);
+  }, [datosBase.filas, filtroColumna, busquedaBaseDebounced]);
 
   const docsFiltrados = useMemo(() => {
-    if (filtroJerarquia === "todas") return documentos;
-    return documentos.filter((d) => d.jerarquia === filtroJerarquia);
-  }, [documentos, filtroJerarquia]);
+    const q = busquedaDoc.trim().toLowerCase();
+    return documentos.filter((d) => {
+      if (filtroJerarquia !== "todas" && d.jerarquia !== filtroJerarquia) return false;
+      if (!q) return true;
+      return (
+        String(d.titulo || "").toLowerCase().includes(q) ||
+        String(d.categoria_display || "").toLowerCase().includes(q)
+      );
+    });
+  }, [documentos, filtroJerarquia, busquedaDoc]);
 
   const pendientesActivosCount = useMemo(
     () => pendientes.filter((p) => p.estado !== "resuelto").length,
@@ -428,7 +486,22 @@ export default function AdminProyectosEjecucion() {
     return pendientes;
   }, [pendientes, filtroPendiente]);
 
-  const diasTranscurridos = diasDesde(proyectoActivo?.fecha_inicio_obra);
+  const actividadesAgrupadas = useMemo(() => {
+    const grupos = [];
+    let currentKey = "";
+    for (const act of actividades) {
+      const key = formatMonthYear(act.fecha_inicio);
+      if (key !== currentKey) {
+        currentKey = key;
+        grupos.push({ mes: key, items: [act] });
+      } else {
+        grupos[grupos.length - 1].items.push(act);
+      }
+    }
+    return grupos;
+  }, [actividades]);
+
+  const diasTranscurridos = diasDesdeHoy(proyectoActivo?.fecha_inicio_obra);
 
   return (
     <div className="space-y-5">
@@ -452,7 +525,7 @@ export default function AdminProyectosEjecucion() {
             >
               {proyectos.map((p) => (
                 <option key={p.id} value={String(p.id)}>
-                  {p.nombre} ({p.estado_display})
+                  {p.nombre}
                 </option>
               ))}
             </select>
@@ -484,6 +557,7 @@ export default function AdminProyectosEjecucion() {
 
       {aviso.texto && (
         <div
+          role="status"
           className={`flex items-center justify-between rounded-md border px-3.5 py-2 text-[13px] ${
             aviso.tipo === "error"
               ? "border-rose-200 bg-rose-50/60 text-rose-800"
@@ -491,7 +565,11 @@ export default function AdminProyectosEjecucion() {
           }`}
         >
           <span>{aviso.texto}</span>
-          <button type="button" onClick={() => setAviso({ tipo: "", texto: "" })} className="cursor-pointer">
+          <button
+            type="button"
+            onClick={() => setAviso({ tipo: "", texto: "" })}
+            className="text-zinc-400 hover:text-zinc-700 cursor-pointer"
+          >
             <X size={14} />
           </button>
         </div>
@@ -507,9 +585,6 @@ export default function AdminProyectosEjecucion() {
           <div className="text-sm font-medium text-zinc-900">
             No hay proyectos en ejecución registrados
           </div>
-          <p className="text-xs text-zinc-500">
-            Crea el proyecto del comité La Hacienda para comenzar a cargar su base de datos, hitos, documentos y calendario.
-          </p>
           <button
             type="button"
             onClick={() => setModalProyecto(true)}
@@ -521,67 +596,128 @@ export default function AdminProyectosEjecucion() {
         </div>
       ) : (
         <>
-          {/* Resumen ejecutivo del proyecto */}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
+          {/* Banda unificada de telemetría operativa (sin tarjetas sueltas) */}
+          <div className="grid grid-cols-1 divide-y divide-zinc-200/80 rounded-lg border border-zinc-200/80 bg-white shadow-2xs sm:grid-cols-2 sm:divide-y-0 sm:divide-x lg:grid-cols-5">
+            <div className="px-3.5 py-2.5">
               <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                Inicio de obra
+                Estado obra
               </div>
-              <div className="mt-1 flex items-center justify-between gap-2">
-                <input
-                  type="date"
-                  value={proyectoActivo.fecha_inicio_obra || ""}
-                  onChange={(e) =>
-                    handleActualizarCabecera({ fecha_inicio_obra: e.target.value || null })
+              <div className="mt-1 flex items-center gap-1.5">
+                <StatusDot
+                  color={
+                    proyectoActivo.estado === "finalizado"
+                      ? "emerald"
+                      : proyectoActivo.estado === "pausado"
+                        ? "rose"
+                        : proyectoActivo.estado === "recepcion"
+                          ? "amber"
+                          : "blue"
                   }
-                  className="bg-transparent font-mono text-xs font-medium text-zinc-900 focus:outline-none"
                 />
+                <select
+                  value={proyectoActivo.estado}
+                  onChange={(e) => handleActualizarCabecera({ estado: e.target.value })}
+                  className="w-full bg-transparent text-[13px] font-medium text-zinc-900 focus:outline-none cursor-pointer"
+                >
+                  <option value="en_ejecucion">En ejecución</option>
+                  <option value="pausado">Pausado</option>
+                  <option value="recepcion">En recepción</option>
+                  <option value="finalizado">Finalizado</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="px-3.5 py-2.5">
+              <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                <span>Inicio de obra</span>
                 {diasTranscurridos !== null && (
-                  <span className="font-mono text-[11px] text-zinc-500 tnum">
-                    {diasTranscurridos >= 0 ? `${diasTranscurridos} días` : `En ${Math.abs(diasTranscurridos)}d`}
+                  <span className="font-mono text-[11px] text-zinc-600 tnum">
+                    {diasTranscurridos >= 0 ? `Día ${diasTranscurridos}` : `En ${Math.abs(diasTranscurridos)}d`}
                   </span>
                 )}
               </div>
+              <input
+                type="date"
+                value={proyectoActivo.fecha_inicio_obra || ""}
+                onChange={(e) =>
+                  handleActualizarCabecera({ fecha_inicio_obra: e.target.value || null })
+                }
+                className="mt-1 w-full bg-transparent font-mono text-xs font-medium text-zinc-900 focus:outline-none"
+              />
             </div>
 
-            <div className="rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                Avance físico / financiero
+            <div className="px-3.5 py-2.5">
+              <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                <span>Avance físico</span>
+                <div className="flex items-center gap-0.5 font-mono text-xs font-semibold text-zinc-900 tnum">
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={avanceFisicoInput}
+                    onChange={(e) => setAvanceFisicoInput(e.target.value)}
+                    onBlur={() =>
+                      handleActualizarCabecera({ avance_fisico_pct: avanceFisicoInput || "0" })
+                    }
+                    className="w-12 bg-transparent text-right focus:outline-none focus:underline"
+                  />
+                  <span>%</span>
+                </div>
               </div>
-              <div className="mt-1 flex items-center gap-3 font-mono text-sm font-semibold text-zinc-900 tnum">
-                <span>{proyectoActivo.avance_fisico_pct}%</span>
-                <span className="text-zinc-300">/</span>
-                <span>{proyectoActivo.avance_financiero_pct}%</span>
-              </div>
+              <progress
+                max={100}
+                value={Math.min(100, Math.max(0, Number(avanceFisicoInput) || 0))}
+                className="sigep-progress mt-2"
+              />
             </div>
 
-            <div className="rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                Registros en base
+            <div className="px-3.5 py-2.5">
+              <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                <span>Avance financiero</span>
+                <div className="flex items-center gap-0.5 font-mono text-xs font-semibold text-zinc-900 tnum">
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={avanceFinancieroInput}
+                    onChange={(e) => setAvanceFinancieroInput(e.target.value)}
+                    onBlur={() =>
+                      handleActualizarCabecera({
+                        avance_financiero_pct: avanceFinancieroInput || "0",
+                      })
+                    }
+                    className="w-12 bg-transparent text-right focus:outline-none focus:underline"
+                  />
+                  <span>%</span>
+                </div>
               </div>
-              <div className="mt-1 font-mono text-sm font-semibold text-zinc-900 tnum">
-                {datosBase.total_filas ?? 0}
-              </div>
+              <progress
+                max={100}
+                value={Math.min(100, Math.max(0, Number(avanceFinancieroInput) || 0))}
+                className="sigep-progress mt-2"
+              />
             </div>
 
-            <div className="rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
+            <div className="px-3.5 py-2.5">
               <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                Hitos · Docs · Pendientes
+                Base · Pend. · Hitos · Docs
               </div>
-              <div className="mt-1 font-mono text-sm font-semibold text-zinc-900 tnum">
-                {hitos.length} · {documentos.length} · {pendientesActivosCount}
+              <div className="mt-1 font-mono text-xs font-semibold text-zinc-900 tnum">
+                {totalFilasBase} · {pendientesActivosCount} · {hitos.length} · {documentos.length}
               </div>
             </div>
           </div>
 
-          {/* Navegación por pestañas */}
+          {/* Control segmentado */}
           <div className="inline-flex flex-wrap bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/70">
             {[
               { id: "base_datos", label: "Base de Datos y Métricas", icon: Database },
               { id: "pendientes", label: `Pendientes (${pendientesActivosCount})`, icon: ListChecks },
-              { id: "hitos", label: "Hitos y Nodos", icon: Milestone },
-              { id: "documentos", label: "Documentación", icon: FolderOpen },
-              { id: "calendario", label: "Calendario de Actividades", icon: Calendar },
+              { id: "hitos", label: `Hitos y Nodos (${hitos.length})`, icon: Milestone },
+              { id: "documentos", label: `Documentación (${documentos.length})`, icon: FolderOpen },
+              { id: "calendario", label: `Calendario (${actividades.length})`, icon: Calendar },
             ].map((t) => {
               const Icon = t.icon;
               const active = tab === t.id;
@@ -606,7 +742,7 @@ export default function AdminProyectosEjecucion() {
             <div className="space-y-4">
               <form
                 onSubmit={handleSubirBaseDatos}
-                className="flex flex-col gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs sm:flex-row sm:items-center"
+                className="flex flex-col gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:flex-row sm:items-center"
               >
                 <input
                   type="file"
@@ -620,63 +756,102 @@ export default function AdminProyectosEjecucion() {
                   className="inline-flex shrink-0 items-center justify-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3.5 py-1.5 shadow-2xs transition-colors cursor-pointer disabled:opacity-40"
                 >
                   {subiendoBase ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-                  Actualizar base de datos
+                  Actualizar base
                 </button>
               </form>
 
-              {(datosBase.metricas_numericas?.length > 0 || datosBase.distribuciones?.length > 0) && (
-                <div className="grid gap-3 md:grid-cols-2">
-                  {datosBase.metricas_numericas?.map((m) => (
-                    <div key={m.columna} className="rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
-                      <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                        {m.columna}
+              {/* Distribuciones interactivas con barras proporcionales */}
+              {datosBase.distribuciones?.length > 0 && (
+                <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+                  {datosBase.distribuciones.map((d) => (
+                    <div
+                      key={d.columna}
+                      className="rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs space-y-2"
+                    >
+                      <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 truncate">
+                        {d.columna}
                       </div>
-                      <div className="mt-1.5 flex flex-wrap items-baseline gap-4 font-mono text-xs text-zinc-700 tnum">
-                        <span>Suma: <strong className="text-zinc-900">{m.suma}</strong></span>
-                        <span>Promedio: <strong className="text-zinc-900">{m.promedio}</strong></span>
-                        <span>Rango: {m.min} – {m.max}</span>
-                      </div>
-                    </div>
-                  ))}
-                  {datosBase.distribuciones?.map((d) => (
-                    <div key={d.columna} className="rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
-                      <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                        Distribución · {d.columna}
-                      </div>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {d.valores.map((v) => (
-                          <span
-                            key={v.etiqueta}
-                            className="inline-flex items-center gap-1.5 rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-xs text-zinc-700"
-                          >
-                            <span>{v.etiqueta}</span>
-                            <strong className="font-mono text-zinc-900 tnum">{v.total}</strong>
-                          </span>
-                        ))}
+                      <div className="space-y-1.5">
+                        {d.valores.slice(0, 6).map((v) => {
+                          const pct =
+                            totalFilasBase > 0 ? Math.round((v.total / totalFilasBase) * 100) : 0;
+                          const isSelected =
+                            filtroColumna?.columna === d.columna &&
+                            filtroColumna?.valor === v.etiqueta;
+                          return (
+                            <button
+                              key={v.etiqueta}
+                              type="button"
+                              onClick={() =>
+                                setFiltroColumna(
+                                  isSelected ? null : { columna: d.columna, valor: v.etiqueta }
+                                )
+                              }
+                              className={`w-full text-left rounded px-1.5 py-0.5 transition-colors cursor-pointer ${
+                                isSelected ? "bg-zinc-900 text-white" : "hover:bg-zinc-50"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-xs gap-2">
+                                <span className="truncate">{v.etiqueta}</span>
+                                <span className="shrink-0 font-mono font-medium tnum">
+                                  {v.total}
+                                </span>
+                              </div>
+                              <div
+                                className={`mt-1 h-1 w-full rounded-full overflow-hidden ${
+                                  isSelected ? "bg-zinc-700" : "bg-zinc-100"
+                                }`}
+                              >
+                                <div
+                                  className={`h-full rounded-full ${
+                                    isSelected ? "bg-white" : "bg-zinc-400"
+                                  }`}
+                                  style={{ width: `${Math.max(3, pct)}%` }}
+                                />
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   ))}
                 </div>
               )}
 
+              {/* Observaciones / bloqueos detectados */}
               {datosBase.alertas_observaciones?.length > 0 && (
-                <div className="grid gap-3 md:grid-cols-2">
+                <div className="grid gap-3 md:grid-cols-3">
                   {datosBase.alertas_observaciones.map((alerta) => (
-                    <div key={alerta.columna} className="rounded-lg border border-amber-200/80 bg-amber-50/30 p-3.5 shadow-2xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-amber-800">
+                    <div
+                      key={alerta.columna}
+                      className="rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs"
+                    >
+                      <div className="flex items-center justify-between gap-2 border-b border-zinc-100 pb-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-700">
                           <StatusDot color="amber" />
                           {alerta.columna}
                         </span>
-                        <span className="font-mono text-xs font-semibold text-amber-900 tnum">
-                          {alerta.total_casos} casos
+                        <span className="font-mono text-xs font-semibold text-zinc-900 tnum">
+                          {alerta.total_casos}
                         </span>
                       </div>
-                      <ul className="mt-2 space-y-1 text-xs text-zinc-700">
-                        {alerta.detalle.map((d, i) => (
-                          <li key={i} className="flex items-start justify-between gap-2">
-                            <span className="truncate" title={d.texto}>{d.texto}</span>
-                            <span className="shrink-0 font-mono font-medium text-zinc-900 tnum">{d.total}</span>
+                      <ul className="mt-2 space-y-1 text-xs text-zinc-600">
+                        {alerta.detalle.slice(0, 6).map((d, i) => (
+                          <li key={i}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFiltroColumna({ columna: alerta.columna, valor: d.texto })
+                              }
+                              className="flex w-full items-start justify-between gap-2 rounded px-1 py-0.5 text-left hover:bg-zinc-50 cursor-pointer"
+                            >
+                              <span className="truncate" title={d.texto}>
+                                {d.texto}
+                              </span>
+                              <span className="shrink-0 font-mono font-medium text-zinc-900 tnum">
+                                {d.total}
+                              </span>
+                            </button>
                           </li>
                         ))}
                       </ul>
@@ -688,28 +863,52 @@ export default function AdminProyectosEjecucion() {
               {columnasBase.length > 0 && (
                 <div className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden">
                   <div className="flex flex-col gap-2 border-b border-zinc-200/80 p-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="text-xs text-zinc-500">
-                      Archivo: <strong className="text-zinc-800">{datosBase.nombre_archivo}</strong> ·{" "}
-                      {datosBase.total_filas} filas
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                      <span>
+                        <strong className="text-zinc-900">{filasBase.length}</strong> de{" "}
+                        {totalFilasBase} registros
+                      </span>
+                      {filtroColumna && (
+                        <button
+                          type="button"
+                          onClick={() => setFiltroColumna(null)}
+                          className="inline-flex items-center gap-1 rounded bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-white cursor-pointer"
+                        >
+                          {filtroColumna.columna}: {filtroColumna.valor}
+                          <X size={11} />
+                        </button>
+                      )}
                     </div>
                     <div className="relative w-full sm:w-64">
-                      <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+                      <Search
+                        size={13}
+                        className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
+                      />
                       <input
                         type="search"
                         value={busquedaBase}
                         onChange={(e) => setBusquedaBase(e.target.value)}
-                        placeholder="Buscar en la planilla..."
-                        className="w-full bg-white border border-zinc-200 rounded-md pl-8 pr-3 py-1 text-xs text-zinc-900"
+                        placeholder="Buscar nombre, RUT, etapa..."
+                        className="w-full bg-white border border-zinc-200 rounded-md pl-8 pr-3 py-1 text-xs text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
                       />
                     </div>
                   </div>
-                  <div className="max-h-[420px] overflow-auto">
+                  <div
+                    tabIndex={0}
+                    role="region"
+                    aria-labelledby={tableCaptionId}
+                    className="max-h-[460px] overflow-auto"
+                  >
                     <table className="w-full border-separate border-spacing-0 text-left">
-                      <thead className="sticky top-0 bg-zinc-50">
+                      <caption id={tableCaptionId} className="sr-only">
+                        Nómina del proyecto {proyectoActivo.nombre}
+                      </caption>
+                      <thead className="sticky top-0 z-10 bg-zinc-50">
                         <tr>
                           {columnasBase.map((c) => (
                             <th
                               key={c}
+                              scope="col"
                               className="border-b border-zinc-200 px-3 py-2 text-[11px] font-medium uppercase tracking-wider text-zinc-500 whitespace-nowrap"
                             >
                               {c}
@@ -721,7 +920,10 @@ export default function AdminProyectosEjecucion() {
                         {filasBase.map((row, idx) => (
                           <tr key={idx} className="hover:bg-zinc-50/70">
                             {columnasBase.map((c) => (
-                              <td key={c} className="border-b border-zinc-100 px-3 py-1.5 text-xs text-zinc-700 whitespace-nowrap">
+                              <td
+                                key={c}
+                                className="border-b border-zinc-100 px-3 py-1.5 text-xs text-zinc-700 whitespace-nowrap"
+                              >
                                 {row[c] || "—"}
                               </td>
                             ))}
@@ -740,12 +942,12 @@ export default function AdminProyectosEjecucion() {
             <div className="space-y-4">
               <form
                 onSubmit={handleCrearPendiente}
-                className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs sm:grid-cols-6"
+                className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
               >
                 <input
                   type="text"
                   required
-                  placeholder="Tarea o pendiente del proyecto"
+                  placeholder="Tarea o pendiente operativo"
                   value={formPend.titulo}
                   onChange={(e) => setFormPend((f) => ({ ...f, titulo: e.target.value }))}
                   className="sm:col-span-2 bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
@@ -768,7 +970,7 @@ export default function AdminProyectosEjecucion() {
                 />
                 <input
                   type="text"
-                  placeholder="Responsable (opcional)"
+                  placeholder="Responsable"
                   value={formPend.responsable}
                   onChange={(e) => setFormPend((f) => ({ ...f, responsable: e.target.value }))}
                   className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
@@ -783,7 +985,7 @@ export default function AdminProyectosEjecucion() {
                 </button>
               </form>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/70">
                 {[
                   ["activos", `Activos (${pendientesActivosCount})`],
                   ["resueltos", `Resueltos (${pendientes.length - pendientesActivosCount})`],
@@ -793,10 +995,10 @@ export default function AdminProyectosEjecucion() {
                     key={val}
                     type="button"
                     onClick={() => setFiltroPendiente(val)}
-                    className={`rounded-md border px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                    className={`rounded-md px-3 py-1 text-xs font-medium cursor-pointer ${
                       filtroPendiente === val
-                        ? "border-zinc-900 bg-zinc-900 text-white"
-                        : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50"
+                        ? "bg-white text-zinc-900 shadow-2xs"
+                        : "text-zinc-600 hover:text-zinc-900"
                     }`}
                   >
                     {lbl}
@@ -807,80 +1009,91 @@ export default function AdminProyectosEjecucion() {
               <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200/80 bg-white shadow-2xs">
                 {pendientesFiltrados.length === 0 ? (
                   <div className="p-8 text-center text-xs text-zinc-500">
-                    No hay pendientes registrados en esta vista.
+                    Sin pendientes en esta vista.
                   </div>
                 ) : (
-                  pendientesFiltrados.map((p) => (
-                    <div
-                      key={p.id}
-                      className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <StatusDot
-                            color={
-                              p.estado === "resuelto"
-                                ? "emerald"
-                                : p.prioridad === "critica"
-                                  ? "rose"
-                                  : p.estado === "en_gestion"
-                                    ? "blue"
-                                    : "amber"
-                            }
-                          />
-                          <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                            {p.prioridad_display}
-                          </span>
-                          {p.fecha_limite && (
-                            <span className="font-mono text-xs text-zinc-500">
-                              · Límite {p.fecha_limite}
+                  pendientesFiltrados.map((p) => {
+                    const atrasado =
+                      p.estado !== "resuelto" &&
+                      p.fecha_limite &&
+                      (diasDesdeHoy(p.fecha_limite) || 0) > 0;
+                    return (
+                      <div
+                        key={p.id}
+                        className="flex flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between hover:bg-zinc-50/60"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <StatusDot
+                              color={
+                                p.estado === "resuelto"
+                                  ? "emerald"
+                                  : p.prioridad === "critica"
+                                    ? "rose"
+                                    : p.estado === "en_gestion"
+                                      ? "blue"
+                                      : "amber"
+                              }
+                            />
+                            <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                              {p.prioridad_display}
                             </span>
-                          )}
-                          {p.responsable && (
-                            <span className="text-xs text-zinc-500">· {p.responsable}</span>
-                          )}
+                            {p.fecha_limite && (
+                              <span
+                                className={`font-mono text-xs ${
+                                  atrasado ? "text-rose-700 font-medium" : "text-zinc-500"
+                                }`}
+                              >
+                                · {p.fecha_limite}
+                              </span>
+                            )}
+                            {p.responsable && (
+                              <span className="text-xs text-zinc-500">· {p.responsable}</span>
+                            )}
+                          </div>
+                          <div
+                            className={`text-[13px] font-medium ${
+                              p.estado === "resuelto"
+                                ? "line-through text-zinc-400"
+                                : "text-zinc-900"
+                            }`}
+                          >
+                            {p.titulo}
+                          </div>
                         </div>
-                        <div
-                          className={`text-[13px] font-medium ${
-                            p.estado === "resuelto" ? "line-through text-zinc-400" : "text-zinc-900"
-                          }`}
-                        >
-                          {p.titulo}
-                        </div>
-                        {p.detalle && <div className="text-xs text-zinc-500">{p.detalle}</div>}
-                      </div>
 
-                      <div className="flex items-center gap-2">
-                        <select
-                          value={p.estado}
-                          onChange={(e) => handleCambiarEstadoPendiente(p, e.target.value)}
-                          className="bg-white border border-zinc-200 rounded-md px-2.5 py-1 text-xs text-zinc-700"
-                        >
-                          <option value="pendiente">Pendiente</option>
-                          <option value="en_gestion">En gestión</option>
-                          <option value="resuelto">Resuelto</option>
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => handleEliminarPendiente(p.id)}
-                          className="text-zinc-400 hover:text-rose-600 cursor-pointer"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={p.estado}
+                            onChange={(e) => handleCambiarEstadoPendiente(p, e.target.value)}
+                            className="bg-white border border-zinc-200 rounded-md px-2.5 py-1 text-xs text-zinc-700"
+                          >
+                            <option value="pendiente">Pendiente</option>
+                            <option value="en_gestion">En gestión</option>
+                            <option value="resuelto">Resuelto</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => handleEliminarPendiente(p.id)}
+                            className="text-zinc-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
           )}
 
-          {/* PESTAÑA 3: HITOS Y NODOS */}
+          {/* PESTAÑA 3: HITOS Y NODOS (LÍNEA DE TIEMPO) */}
           {tab === "hitos" && (
             <div className="space-y-4">
               <form
                 onSubmit={handleCrearHito}
-                className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs sm:grid-cols-6"
+                className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
               >
                 <input
                   type="text"
@@ -909,7 +1122,7 @@ export default function AdminProyectosEjecucion() {
                 </select>
                 <input
                   type="text"
-                  placeholder="Detalle breve (opcional)"
+                  placeholder="Detalle breve"
                   value={formHito.descripcion}
                   onChange={(e) => setFormHito((f) => ({ ...f, descripcion: e.target.value }))}
                   className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
@@ -924,68 +1137,82 @@ export default function AdminProyectosEjecucion() {
                 </button>
               </form>
 
-              <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200/80 bg-white shadow-2xs">
+              <div className="rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs">
                 {hitos.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-zinc-500">
+                  <div className="py-6 text-center text-xs text-zinc-500">
                     Sin hitos registrados para este proyecto.
                   </div>
                 ) : (
-                  hitos.map((h) => (
-                    <div key={h.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <StatusDot
-                            color={
-                              h.estado === "completado"
-                                ? "emerald"
-                                : h.estado === "retrasado"
-                                  ? "rose"
-                                  : h.estado === "en_curso"
-                                    ? "blue"
-                                    : "amber"
-                            }
+                  <div className="relative ml-2 border-l border-zinc-200 pl-5 space-y-4">
+                    {hitos.map((h) => {
+                      const relDays = diasEntre(proyectoActivo.fecha_inicio_obra, h.fecha);
+                      const dotColor =
+                        h.estado === "completado"
+                          ? "bg-emerald-500"
+                          : h.estado === "retrasado"
+                            ? "bg-rose-500"
+                            : h.estado === "en_curso"
+                              ? "bg-blue-500"
+                              : "bg-amber-500";
+                      return (
+                        <div key={h.id} className="relative flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                          <span
+                            className={`absolute -left-[25px] top-1.5 h-2 w-2 rounded-full ring-4 ring-white ${dotColor}`}
                           />
-                          <span className="font-mono text-xs text-zinc-500">{h.fecha}</span>
-                          <span className="text-[11px] uppercase tracking-wider text-zinc-400">
-                            · {h.tipo_display}
-                          </span>
-                        </div>
-                        <div className="text-[13px] font-medium text-zinc-900">{h.titulo}</div>
-                        {h.descripcion && <div className="text-xs text-zinc-500">{h.descripcion}</div>}
-                      </div>
+                          <div className="space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-xs text-zinc-600">{h.fecha}</span>
+                              {relDays !== null && (
+                                <span className="font-mono text-[11px] text-zinc-400">
+                                  ({relDays >= 0 ? `Día +${relDays}` : `Día ${relDays}`})
+                                </span>
+                              )}
+                              <span
+                                className={`text-[11px] font-medium uppercase tracking-wider ${
+                                  h.tipo === "nodo_critico" ? "text-rose-700" : "text-zinc-400"
+                                }`}
+                              >
+                                · {h.tipo_display}
+                              </span>
+                            </div>
+                            <div className="text-[13px] font-medium text-zinc-900">{h.titulo}</div>
+                            {h.descripcion && <div className="text-xs text-zinc-500">{h.descripcion}</div>}
+                          </div>
 
-                      <div className="flex items-center gap-2">
-                        <select
-                          value={h.estado}
-                          onChange={(e) => handleCambiarEstadoHito(h, e.target.value)}
-                          className="bg-white border border-zinc-200 rounded-md px-2.5 py-1 text-xs text-zinc-700"
-                        >
-                          <option value="pendiente">Pendiente</option>
-                          <option value="en_curso">En curso</option>
-                          <option value="completado">Completado</option>
-                          <option value="retrasado">Retrasado</option>
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => handleEliminarHito(h.id)}
-                          className="text-zinc-400 hover:text-rose-600 cursor-pointer"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </div>
-                  ))
+                          <div className="flex items-center gap-2">
+                            <select
+                              value={h.estado}
+                              onChange={(e) => handleCambiarEstadoHito(h, e.target.value)}
+                              className="bg-white border border-zinc-200 rounded-md px-2.5 py-1 text-xs text-zinc-700"
+                            >
+                              <option value="pendiente">Pendiente</option>
+                              <option value="en_curso">En curso</option>
+                              <option value="completado">Completado</option>
+                              <option value="retrasado">Retrasado</option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => handleEliminarHito(h.id)}
+                              className="text-zinc-400 hover:text-rose-600 cursor-pointer"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
             </div>
           )}
 
-          {/* PESTAÑA 3: DOCUMENTACIÓN JERARQUIZADA */}
+          {/* PESTAÑA 4: DOCUMENTACIÓN */}
           {tab === "documentos" && (
             <div className="space-y-4">
               <form
                 onSubmit={handleSubirDocumento}
-                className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs sm:grid-cols-6"
+                className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
               >
                 <input
                   type="text"
@@ -1040,47 +1267,79 @@ export default function AdminProyectosEjecucion() {
                 </div>
               </form>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {[
-                  ["todas", "Todas las jerarquías"],
-                  ["critico", "1 · Crítico"],
-                  ["alto", "2 · Alto"],
-                  ["medio", "3 · Medio"],
-                  ["respaldo", "4 · Respaldo"],
-                ].map(([val, lbl]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() => setFiltroJerarquia(val)}
-                    className={`rounded-md border px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                      filtroJerarquia === val
-                        ? "border-zinc-900 bg-zinc-900 text-white"
-                        : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50"
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="inline-flex flex-wrap bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/70">
+                  {[
+                    ["todas", "Todas"],
+                    ["critico", "1 · Crítico"],
+                    ["alto", "2 · Alto"],
+                    ["medio", "3 · Medio"],
+                    ["respaldo", "4 · Respaldo"],
+                  ].map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setFiltroJerarquia(val)}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                        filtroJerarquia === val
+                          ? "bg-white text-zinc-900 shadow-2xs"
+                          : "text-zinc-600 hover:text-zinc-900"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="relative w-full sm:w-64">
+                  <Search
+                    size={13}
+                    className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
+                  />
+                  <input
+                    type="search"
+                    value={busquedaDoc}
+                    onChange={(e) => setBusquedaDoc(e.target.value)}
+                    placeholder="Buscar documento..."
+                    className="w-full bg-white border border-zinc-200 rounded-md pl-8 pr-3 py-1 text-xs text-zinc-900"
+                  />
+                </div>
               </div>
 
               <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200/80 bg-white shadow-2xs">
                 {docsFiltrados.length === 0 ? (
                   <div className="p-8 text-center text-xs text-zinc-500">
-                    No hay documentos registrados en esta categoría.
+                    No hay documentos en esta categoría.
                   </div>
                 ) : (
                   docsFiltrados.map((d) => (
-                    <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div
+                      key={d.id}
+                      className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-zinc-50/60"
+                    >
                       <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <FileText size={13} className="text-zinc-400" />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusDot
+                            color={
+                              d.jerarquia === "critico"
+                                ? "rose"
+                                : d.jerarquia === "alto"
+                                  ? "amber"
+                                  : d.jerarquia === "medio"
+                                    ? "blue"
+                                    : "zinc"
+                            }
+                          />
                           <span className="font-mono text-xs text-zinc-500">{d.fecha_documento}</span>
-                          <span className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700">
+                          <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-600">
                             {d.jerarquia_display}
                           </span>
-                          <span className="text-[11px] text-zinc-400">{d.categoria_display}</span>
+                          <span className="text-[11px] text-zinc-400">· {d.categoria_display}</span>
                         </div>
-                        <div className="text-[13px] font-medium text-zinc-900">{d.titulo}</div>
+                        <div className="flex items-center gap-1.5 text-[13px] font-medium text-zinc-900">
+                          <FileText size={13} className="text-zinc-400 shrink-0" />
+                          <span>{d.titulo}</span>
+                        </div>
                       </div>
                       <div className="flex items-center gap-2">
                         {d.archivo_url && (
@@ -1109,12 +1368,12 @@ export default function AdminProyectosEjecucion() {
             </div>
           )}
 
-          {/* PESTAÑA 4: CALENDARIO DE ACTIVIDADES */}
+          {/* PESTAÑA 5: CALENDARIO AGRUPADO POR MES */}
           {tab === "calendario" && (
             <div className="space-y-4">
               <form
                 onSubmit={handleCrearActividad}
-                className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs sm:grid-cols-6"
+                className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
               >
                 <input
                   type="text"
@@ -1159,60 +1418,89 @@ export default function AdminProyectosEjecucion() {
                 </button>
               </form>
 
-              <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200/80 bg-white shadow-2xs">
-                {actividades.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-zinc-500">
-                    No hay actividades programadas en el calendario.
-                  </div>
-                ) : (
-                  actividades.map((a) => (
-                    <div key={a.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <StatusDot
-                            color={
-                              a.estado === "realizada"
-                                ? "emerald"
-                                : a.estado === "cancelada"
-                                  ? "rose"
-                                  : a.estado === "reprogramada"
-                                    ? "amber"
-                                    : "blue"
-                            }
-                          />
-                          <span className="font-mono text-xs text-zinc-600">
-                            {a.fecha_inicio} {a.hora ? `· ${a.hora}` : ""}
-                          </span>
-                          <span className="text-[11px] uppercase tracking-wider text-zinc-400">
-                            · {a.tipo_display}
-                          </span>
-                        </div>
-                        <div className="text-[13px] font-medium text-zinc-900">{a.titulo}</div>
+              {actividadesAgrupadas.length === 0 ? (
+                <div className="rounded-lg border border-zinc-200/80 bg-white p-8 text-center text-xs text-zinc-500">
+                  Sin actividades programadas en el calendario.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {actividadesAgrupadas.map((grupo) => (
+                    <div
+                      key={grupo.mes}
+                      className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden"
+                    >
+                      <div className="border-b border-zinc-100 bg-zinc-50/70 px-4 py-2 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                        {grupo.mes}
                       </div>
+                      <div className="divide-y divide-zinc-100">
+                        {grupo.items.map((a) => {
+                          const { day, month } = formatDayShort(a.fecha_inicio);
+                          return (
+                            <div
+                              key={a.id}
+                              className="flex flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between hover:bg-zinc-50/60"
+                            >
+                              <div className="flex items-center gap-3.5">
+                                <div className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded border border-zinc-200 bg-zinc-50">
+                                  <span className="font-mono text-sm font-semibold leading-none text-zinc-900 tnum">
+                                    {day}
+                                  </span>
+                                  <span className="mt-0.5 text-[9px] font-medium text-zinc-500">
+                                    {month}
+                                  </span>
+                                </div>
+                                <div className="space-y-0.5">
+                                  <div className="flex items-center gap-2">
+                                    <StatusDot
+                                      color={
+                                        a.estado === "realizada"
+                                          ? "emerald"
+                                          : a.estado === "cancelada"
+                                            ? "rose"
+                                            : a.estado === "reprogramada"
+                                              ? "amber"
+                                              : "blue"
+                                      }
+                                    />
+                                    <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                                      {a.tipo_display} {a.hora ? `· ${a.hora}` : ""}
+                                    </span>
+                                  </div>
+                                  <div className="text-[13px] font-medium text-zinc-900">
+                                    {a.titulo}
+                                  </div>
+                                </div>
+                              </div>
 
-                      <div className="flex items-center gap-2">
-                        <select
-                          value={a.estado}
-                          onChange={(e) => handleCambiarEstadoActividad(a, e.target.value)}
-                          className="bg-white border border-zinc-200 rounded-md px-2.5 py-1 text-xs text-zinc-700"
-                        >
-                          <option value="programada">Programada</option>
-                          <option value="realizada">Realizada</option>
-                          <option value="reprogramada">Reprogramada</option>
-                          <option value="cancelada">Cancelada</option>
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => handleEliminarActividad(a.id)}
-                          className="text-zinc-400 hover:text-rose-600 cursor-pointer"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                              <div className="flex items-center gap-2">
+                                <select
+                                  value={a.estado}
+                                  onChange={(e) =>
+                                    handleCambiarEstadoActividad(a, e.target.value)
+                                  }
+                                  className="bg-white border border-zinc-200 rounded-md px-2.5 py-1 text-xs text-zinc-700"
+                                >
+                                  <option value="programada">Programada</option>
+                                  <option value="realizada">Realizada</option>
+                                  <option value="reprogramada">Reprogramada</option>
+                                  <option value="cancelada">Cancelada</option>
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEliminarActividad(a.id)}
+                                  className="text-zinc-400 hover:text-rose-600 cursor-pointer"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
-                  ))
-                )}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </>
@@ -1227,13 +1515,19 @@ export default function AdminProyectosEjecucion() {
           >
             <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
               <h2 className="text-sm font-semibold text-zinc-900">Nuevo Proyecto en Ejecución</h2>
-              <button type="button" onClick={() => setModalProyecto(false)} className="text-zinc-400 hover:text-zinc-700 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setModalProyecto(false)}
+                className="text-zinc-400 hover:text-zinc-700 cursor-pointer"
+              >
                 <X size={16} />
               </button>
             </div>
             <div className="p-4 space-y-3">
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">Nombre del comité / proyecto</label>
+                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                  Nombre del comité / proyecto
+                </label>
                 <input
                   type="text"
                   required
@@ -1244,46 +1538,62 @@ export default function AdminProyectosEjecucion() {
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">Fecha inicio de obra</label>
+                  <label className="block text-xs font-medium text-zinc-700 mb-1">
+                    Fecha inicio de obra
+                  </label>
                   <input
                     type="date"
                     value={formProyecto.fecha_inicio_obra}
-                    onChange={(e) => setFormProyecto((f) => ({ ...f, fecha_inicio_obra: e.target.value }))}
+                    onChange={(e) =>
+                      setFormProyecto((f) => ({ ...f, fecha_inicio_obra: e.target.value }))
+                    }
                     className="w-full bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">Término estimado</label>
+                  <label className="block text-xs font-medium text-zinc-700 mb-1">
+                    Término estimado
+                  </label>
                   <input
                     type="date"
                     value={formProyecto.fecha_termino_estimada}
-                    onChange={(e) => setFormProyecto((f) => ({ ...f, fecha_termino_estimada: e.target.value }))}
+                    onChange={(e) =>
+                      setFormProyecto((f) => ({ ...f, fecha_termino_estimada: e.target.value }))
+                    }
                     className="w-full bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
                   />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">Avance físico (%)</label>
+                  <label className="block text-xs font-medium text-zinc-700 mb-1">
+                    Avance físico (%)
+                  </label>
                   <input
                     type="number"
                     step="0.1"
                     min="0"
                     max="100"
                     value={formProyecto.avance_fisico_pct}
-                    onChange={(e) => setFormProyecto((f) => ({ ...f, avance_fisico_pct: e.target.value }))}
+                    onChange={(e) =>
+                      setFormProyecto((f) => ({ ...f, avance_fisico_pct: e.target.value }))
+                    }
                     className="w-full bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">Avance financiero (%)</label>
+                  <label className="block text-xs font-medium text-zinc-700 mb-1">
+                    Avance financiero (%)
+                  </label>
                   <input
                     type="number"
                     step="0.1"
                     min="0"
                     max="100"
                     value={formProyecto.avance_financiero_pct}
-                    onChange={(e) => setFormProyecto((f) => ({ ...f, avance_financiero_pct: e.target.value }))}
+                    onChange={(e) =>
+                      setFormProyecto((f) => ({ ...f, avance_financiero_pct: e.target.value }))
+                    }
                     className="w-full bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
                   />
                 </div>
