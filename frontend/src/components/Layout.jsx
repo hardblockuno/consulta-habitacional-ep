@@ -8,6 +8,8 @@ import {
   LineChart,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   PiggyBank,
   ScanLine,
   ShieldCheck,
@@ -173,30 +175,65 @@ const rolePills = {
 export default function Layout({ children }) {
   const { user, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("sigep_sidebar_collapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  function toggleSidebar() {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("sigep_sidebar_collapsed", next ? "1" : "0");
+      } catch {
+        // Ignorar si storage está bloqueado
+      }
+      return next;
+    });
+  }
+
   const navSections = getNavSectionsForUser(user);
   const pill = rolePills[user?.rol] || { label: "Profesional", dot: "bg-slate-400" };
 
   return (
     <div className="min-h-screen bg-slate-50/60 text-slate-800 antialiased">
       {/* Sidebar para desktop y laptop */}
-      <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-slate-200/80 bg-white px-4 py-5 overflow-y-auto lg:flex lg:flex-col lg:justify-between">
+      <aside
+        className={`fixed inset-y-0 left-0 hidden w-64 border-r border-slate-200/80 bg-white px-4 py-5 overflow-y-auto transition-transform duration-200 lg:flex lg:flex-col lg:justify-between z-30 ${
+          sidebarCollapsed ? "lg:-translate-x-full" : "lg:translate-x-0"
+        }`}
+      >
         <div>
           {/* Logo / Encabezado */}
-          <div className="flex items-center gap-2.5 pb-5 border-b border-slate-100">
-            <img
-              src="/sigep-symbol.png"
-              alt="SIGEP"
-              width="36"
-              height="36"
-              className="h-9 w-9 object-contain shrink-0"
-              loading="eager"
-            />
-            <div>
-              <h1 className="text-sm font-semibold tracking-tight text-slate-900 leading-tight">SIGEP</h1>
-              <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                Plan Social · EP
-              </p>
+          <div className="flex items-center justify-between pb-5 border-b border-slate-100">
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/sigep-symbol.png"
+                alt="SIGEP"
+                width="36"
+                height="36"
+                className="h-9 w-9 object-contain shrink-0"
+                loading="eager"
+              />
+              <div>
+                <h1 className="text-sm font-semibold tracking-tight text-slate-900 leading-tight">SIGEP</h1>
+                <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                  Plan Social · EP
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              title="Ocultar panel lateral"
+              aria-label="Ocultar panel lateral"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 text-slate-400 hover:border-slate-300 hover:text-slate-700 hover:bg-slate-50 transition shadow-2xs cursor-pointer"
+            >
+              <PanelLeftClose size={14} />
+            </button>
           </div>
 
           {/* Navegación por Áreas */}
@@ -323,7 +360,24 @@ export default function Layout({ children }) {
       )}
 
       {/* Contenido principal */}
-      <div className="lg:pl-64 flex min-h-screen flex-col">
+      <div
+        className={`flex min-h-screen flex-col transition-[padding] duration-200 ${
+          sidebarCollapsed ? "lg:pl-0" : "lg:pl-64"
+        }`}
+      >
+        {sidebarCollapsed && (
+          <div className="hidden lg:flex items-center gap-2 px-8 pt-4 -mb-2">
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              title="Mostrar panel lateral"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 shadow-2xs transition cursor-pointer"
+            >
+              <PanelLeftOpen size={13} />
+              Mostrar menú
+            </button>
+          </div>
+        )}
         {/* Header responsive para móvil y tablet */}
         <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 px-4 py-3 backdrop-blur lg:hidden shadow-2xs">
           <div className="flex items-center justify-between">

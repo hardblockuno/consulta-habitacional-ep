@@ -77,6 +77,15 @@ function addDaysIso(fechaStr, days) {
   return d.toISOString().slice(0, 10);
 }
 
+function formatDateCl(fechaStr) {
+  if (!fechaStr) return "—";
+  const d = new Date(`${fechaStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return fechaStr;
+  return d
+    .toLocaleDateString("es-CL", { day: "2-digit", month: "short", year: "numeric" })
+    .replace(/\./g, "");
+}
+
 export default function AdminProyectosEjecucion() {
   const tableCaptionId = useId();
   const [proyectos, setProyectos] = useState([]);
@@ -120,6 +129,8 @@ export default function AdminProyectosEjecucion() {
   const [mostrarFormPend, setMostrarFormPend] = useState(false);
   const [mostrarFormHito, setMostrarFormHito] = useState(false);
   const [mostrarFormDoc, setMostrarFormDoc] = useState(false);
+  const [mostrarFormAct, setMostrarFormAct] = useState(false);
+  const [vistaCrono, setVistaCrono] = useState("presentacion"); // "presentacion" | "agenda"
   const busquedaBaseDebounced = useDebounce(busquedaBase, 180);
 
   // Formularios rápidos
@@ -2008,59 +2019,90 @@ export default function AdminProyectosEjecucion() {
             const realizadasCount = actividades.filter((a) => a.estado === "realizada").length;
             const pasPct = actividades.length > 0 ? Math.round((realizadasCount / actividades.length) * 100) : 0;
 
+            // Avance temporal transcurrido respecto al total de obra
+            const diasObraTrans = inicio ? Math.max(0, diasDesdeHoy(inicio) || 0) : 0;
+            const totalObraDias = execDias + prorrogaDias;
+            const tiempoPct =
+              inicio && totalObraDias > 0
+                ? Math.min(100, Math.round((diasObraTrans / totalObraDias) * 100))
+                : 0;
+
             return (
               <div className="space-y-4">
-                {/* Panel automático de Plazos Contractuales y Avance PAS */}
-                <div className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-4 py-2.5">
-                    <div className="flex items-center gap-3">
-                      <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                        Plazos Contractuales Automáticos
-                      </span>
-                      <span className="font-mono text-xs font-medium text-zinc-700 tnum">
-                        PAS: {realizadasCount}/{actividades.length} ({pasPct}%)
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                {/* Barra superior de control del Cronograma Maestro */}
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="inline-flex bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/70">
+                    {[
+                      ["presentacion", "Vista Presentación"],
+                      ["agenda", `Agenda Editable (${actividades.length})`],
+                    ].map(([id, lbl]) => (
                       <button
+                        key={id}
                         type="button"
-                        onClick={handleInicializarCronogramaPAS}
-                        disabled={inicializandoPas}
-                        className="inline-flex items-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-xs font-medium rounded-md px-3 py-1.5 cursor-pointer disabled:opacity-50"
+                        onClick={() => setVistaCrono(id)}
+                        className={`rounded-md px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                          vistaCrono === id
+                            ? "bg-white text-zinc-900 shadow-2xs"
+                            : "text-zinc-600 hover:text-zinc-900"
+                        }`}
                       >
-                        {inicializandoPas && <Loader2 size={12} className="animate-spin" />}
-                        Generar plantilla 21 meses PAS
+                        {lbl}
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleExportarCronogramaXlsx}
-                        disabled={exportandoCrono}
-                        className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 text-xs font-medium rounded-md px-3 py-1.5 cursor-pointer"
-                      >
-                        <Download size={12} />
-                        Exportar (.xlsx)
-                      </button>
-                    </div>
+                    ))}
                   </div>
 
+                  <div className="flex flex-wrap items-center gap-2">
+                    {vistaCrono === "agenda" && (
+                      <button
+                        type="button"
+                        onClick={() => setMostrarFormAct((v) => !v)}
+                        className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 text-zinc-800 hover:bg-zinc-50 text-xs font-medium rounded-md px-3 py-1.5 shadow-2xs cursor-pointer"
+                      >
+                        <Plus size={13} />
+                        Agendar actividad
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleInicializarCronogramaPAS}
+                      disabled={inicializandoPas}
+                      className="inline-flex items-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-xs font-medium rounded-md px-3 py-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+                    >
+                      {inicializandoPas && <Loader2 size={12} className="animate-spin" />}
+                      Generar plantilla 21 meses PAS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportarCronogramaXlsx}
+                      disabled={exportandoCrono}
+                      className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 text-xs font-medium rounded-md px-3 py-1.5 shadow-2xs cursor-pointer"
+                    >
+                      <Download size={12} />
+                      Exportar (.xlsx)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Banda de Plazos Contractuales Automáticos */}
+                <div className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden">
                   <div className="grid grid-cols-2 divide-y divide-zinc-100 sm:grid-cols-5 sm:divide-y-0 sm:divide-x">
-                    <div className="px-3.5 py-2.5">
+                    <div className="px-4 py-3">
                       <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                        Inicio Obra
+                        Inicio de Obra
                       </div>
-                      <div className="mt-0.5 font-mono text-xs font-semibold text-zinc-900">
-                        {inicio || "Por definir"}
+                      <div className="mt-1 font-mono text-xs font-semibold text-zinc-900">
+                        {formatDateCl(inicio)}
                       </div>
                     </div>
-                    <div className="px-3.5 py-2.5">
+                    <div className="px-4 py-3">
                       <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                        Piloto ({pilotoDias}d)
+                        Vivienda Piloto ({pilotoDias}d)
                       </div>
-                      <div className="mt-0.5 font-mono text-xs font-semibold text-zinc-900">
-                        {fechaPiloto || "—"}
+                      <div className="mt-1 font-mono text-xs font-semibold text-zinc-900">
+                        {formatDateCl(fechaPiloto)}
                       </div>
                     </div>
-                    <div className="px-3.5 py-2.5">
+                    <div className="px-4 py-3">
                       <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
                         Prórroga (días)
                       </div>
@@ -2074,210 +2116,349 @@ export default function AdminProyectosEjecucion() {
                             dias_prorroga: Math.max(0, parseInt(prorrogaInput || "0", 10) || 0),
                           })
                         }
-                        className="mt-0.5 w-20 bg-transparent font-mono text-xs font-semibold text-zinc-900 focus:outline-none focus:underline"
+                        className="mt-1 w-20 bg-transparent font-mono text-xs font-semibold text-zinc-900 focus:outline-none focus:underline"
                       />
                     </div>
-                    <div className="px-3.5 py-2.5">
+                    <div className="px-4 py-3">
                       <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                        Término Obra ({execDias + prorrogaDias}d)
+                        Término Obra ({totalObraDias}d)
                       </div>
-                      <div className="mt-0.5 font-mono text-xs font-semibold text-zinc-900">
-                        {fechaFinObra || "—"}
+                      <div className="mt-1 font-mono text-xs font-semibold text-zinc-900">
+                        {formatDateCl(fechaFinObra)}
                       </div>
                     </div>
-                    <div className="px-3.5 py-2.5">
+                    <div className="px-4 py-3">
                       <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
                         Escrituración (+{escDias}d)
                       </div>
-                      <div className="mt-0.5 font-mono text-xs font-semibold text-zinc-900">
-                        {fechaFinEsc || "—"}
+                      <div className="mt-1 font-mono text-xs font-semibold text-zinc-900">
+                        {formatDateCl(fechaFinEsc)}
                       </div>
                     </div>
                   </div>
-                  <div className="px-4 py-2 border-t border-zinc-100 bg-zinc-50/40">
-                    <progress
-                      max={Math.max(actividades.length, 1)}
-                      value={realizadasCount}
-                      className={`sigep-progress ${
-                        actividades.length > 0 && realizadasCount === actividades.length
-                          ? "sigep-progress-done"
-                          : ""
-                      }`}
-                    />
+                  <div className="grid gap-3 border-t border-zinc-100 bg-zinc-50/50 px-4 py-2.5 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-zinc-600">
+                        <span>Cumplimiento PAS</span>
+                        <span className="font-mono font-medium text-zinc-900 tnum">
+                          {realizadasCount}/{actividades.length} ({pasPct}%)
+                        </span>
+                      </div>
+                      <progress
+                        max={Math.max(actividades.length, 1)}
+                        value={realizadasCount}
+                        className={`sigep-progress ${
+                          actividades.length > 0 && realizadasCount === actividades.length
+                            ? "sigep-progress-done"
+                            : ""
+                        }`}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-zinc-600">
+                        <span>Tiempo transcurrido de obra</span>
+                        <span className="font-mono font-medium text-zinc-900 tnum">
+                          {diasObraTrans} / {totalObraDias} días ({tiempoPct}%)
+                        </span>
+                      </div>
+                      <progress max={100} value={tiempoPct} className="sigep-progress" />
+                    </div>
                   </div>
                 </div>
 
-                {/* Agregar nueva actividad al Cronograma */}
-                <form
-                  onSubmit={handleCrearActividad}
-                  className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
-                >
-                  <input
-                    type="text"
-                    required
-                    placeholder="Nueva actividad o hito PAS"
-                    value={formAct.titulo}
-                    onChange={(e) => setFormAct((f) => ({ ...f, titulo: e.target.value }))}
-                    className="sm:col-span-2 bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                  />
-                  <input
-                    type="date"
-                    required
-                    value={formAct.fecha_inicio}
-                    onChange={(e) => setFormAct((f) => ({ ...f, fecha_inicio: e.target.value }))}
-                    className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                  />
-                  <input
-                    type="time"
-                    value={formAct.hora}
-                    onChange={(e) => setFormAct((f) => ({ ...f, hora: e.target.value }))}
-                    className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                  />
-                  <select
-                    value={formAct.tipo}
-                    onChange={(e) => setFormAct((f) => ({ ...f, tipo: e.target.value }))}
-                    className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                  >
-                    <option value="visita_obra">Visita a obra</option>
-                    <option value="reunion">Reunión / Mesa PAS</option>
-                    <option value="inspeccion">Inspección / F1</option>
-                    <option value="hito">Hito programado</option>
-                    <option value="vencimiento">Vencimiento / Plazo</option>
-                    <option value="otro">Otro</option>
-                  </select>
-                  <button
-                    type="submit"
-                    disabled={guardandoAct}
-                    className="inline-flex items-center justify-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3 py-1.5 cursor-pointer"
-                  >
-                    <Plus size={14} />
-                    Agendar
-                  </button>
-                </form>
+                {/* VISTA PRESENTACIÓN: LÍNEA DE TIEMPO EJECUTIVA */}
+                {vistaCrono === "presentacion" && (
+                  <div className="space-y-4">
+                    {/* Hitos Clave Horizontales */}
+                    <div className="rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs">
+                      <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-3">
+                        Hoja de Ruta Contractual · {proyectoActivo.nombre}
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-4">
+                        {[
+                          {
+                            etapa: "Hito 1 · Inicio",
+                            titulo: "Entrega de Terreno",
+                            fecha: formatDateCl(inicio),
+                            dot: diasObraTrans > 0 ? "emerald" : "blue",
+                          },
+                          {
+                            etapa: `Hito 2 · Día ${pilotoDias}`,
+                            titulo: "Vivienda Piloto",
+                            fecha: formatDateCl(fechaPiloto),
+                            dot: diasObraTrans >= pilotoDias ? "emerald" : "amber",
+                          },
+                          {
+                            etapa: `Hito 3 · Día ${totalObraDias}`,
+                            titulo: "Término de Obras",
+                            fecha: formatDateCl(fechaFinObra),
+                            dot: diasObraTrans >= totalObraDias ? "emerald" : "zinc",
+                          },
+                          {
+                            etapa: `Hito 4 · +${escDias}d`,
+                            titulo: "Escrituración CBR",
+                            fecha: formatDateCl(fechaFinEsc),
+                            dot: "zinc",
+                          },
+                        ].map((h) => (
+                          <div
+                            key={h.etapa}
+                            className="rounded-md border border-zinc-200/80 bg-zinc-50/40 p-3"
+                          >
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-500">
+                              <StatusDot color={h.dot} />
+                              <span>{h.etapa}</span>
+                            </div>
+                            <div className="mt-1 text-[13px] font-semibold text-zinc-900">
+                              {h.titulo}
+                            </div>
+                            <div className="mt-0.5 font-mono text-xs text-zinc-600">{h.fecha}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
 
-                {actividadesAgrupadas.length === 0 ? (
-                  <div className="rounded-lg border border-zinc-200/80 bg-white p-8 text-center text-xs text-zinc-500">
-                    Sin actividades agendadas. Pulsa &ldquo;Generar plantilla 21 meses PAS&rdquo; o agenda una fecha arriba.
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {actividadesAgrupadas.map((grupo) => (
-                      <div
-                        key={grupo.mes}
-                        className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden"
-                      >
-                        <div className="border-b border-zinc-100 bg-zinc-50/70 px-4 py-2 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                          {grupo.mes}
+                    {/* Cronograma Visual de Actividades PAS */}
+                    <div className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden">
+                      <div className="border-b border-zinc-100 px-4 py-2.5 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                        Secuencia Cronológica PAS ({actividades.length} hitos programados)
+                      </div>
+                      {actividades.length === 0 ? (
+                        <div className="p-8 text-center text-xs text-zinc-500">
+                          Pulsa &ldquo;Generar plantilla 21 meses PAS&rdquo; para poblar la hoja de ruta completa del proyecto.
                         </div>
+                      ) : (
                         <div className="divide-y divide-zinc-100">
-                          {grupo.items.map((a) => {
-                            const { day, month } = formatDayShort(a.fecha_inicio);
+                          {actividades.map((a, idx) => {
+                            const checks = [
+                              a.verificador_asistencia,
+                              a.verificador_acta,
+                              a.verificador_fotos,
+                            ].filter(Boolean).length;
                             return (
                               <div
                                 key={a.id}
-                                className="flex flex-col gap-2.5 px-4 py-2.5 lg:flex-row lg:items-center lg:justify-between hover:bg-zinc-50/60"
+                                className="grid grid-cols-1 gap-2 px-4 py-2.5 sm:grid-cols-12 sm:items-center hover:bg-zinc-50/50"
                               >
-                                <div className="flex items-center gap-3.5 min-w-0">
-                                  <div className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded border border-zinc-200 bg-zinc-50">
-                                    <span className="font-mono text-sm font-semibold leading-none text-zinc-900 tnum">
-                                      {day}
-                                    </span>
-                                    <span className="mt-0.5 text-[9px] font-medium text-zinc-500">
-                                      {month}
-                                    </span>
-                                  </div>
-                                  <div className="min-w-0 space-y-0.5">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <StatusDot
-                                        color={
-                                          a.estado === "realizada"
-                                            ? "emerald"
-                                            : a.estado === "cancelada"
-                                              ? "rose"
-                                              : a.estado === "reprogramada"
-                                                ? "amber"
-                                                : "blue"
-                                        }
-                                      />
-                                      {a.mes_numero && (
-                                        <span className="font-mono text-[11px] font-medium text-zinc-500">
-                                          Mes {a.mes_numero} ·
-                                        </span>
-                                      )}
-                                      <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-                                        {a.tipo_display} {a.hora ? `· ${a.hora}` : ""}
-                                      </span>
-                                    </div>
-                                    <div className="text-[13px] font-medium text-zinc-900 truncate">
-                                      {a.titulo}
-                                    </div>
-                                  </div>
+                                <div className="sm:col-span-2 flex items-center gap-2 font-mono text-xs text-zinc-600 tnum">
+                                  <span className="w-6 text-zinc-400">
+                                    {String(a.mes_numero || idx + 1).padStart(2, "0")}
+                                  </span>
+                                  <span>{formatDateCl(a.fecha_inicio)}</span>
                                 </div>
-
-                                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                                  {/* 3 Verificadores SERVIU en 1 clic */}
-                                  {[
-                                    ["verificador_asistencia", "Asist."],
-                                    ["verificador_acta", "Acta"],
-                                    ["verificador_fotos", "Fotos"],
-                                  ].map(([field, lbl]) => {
-                                    const ok = Boolean(a[field]);
-                                    return (
-                                      <button
-                                        key={field}
-                                        type="button"
-                                        onClick={() =>
-                                          handleActualizarActividadCampo(a, { [field]: !ok })
-                                        }
-                                        className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
-                                          ok
-                                            ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                                            : "border-zinc-200 bg-white text-zinc-400 hover:text-zinc-700"
-                                        }`}
-                                      >
-                                        {lbl}
-                                      </button>
-                                    );
-                                  })}
-
-                                  <input
-                                    type="date"
-                                    value={a.fecha_inicio || ""}
-                                    onChange={(e) =>
-                                      e.target.value &&
-                                      handleActualizarActividadCampo(a, {
-                                        fecha_inicio: e.target.value,
-                                      })
-                                    }
-                                    className="bg-white border border-zinc-200 rounded-md px-2 py-1 font-mono text-xs text-zinc-700"
-                                  />
-
-                                  <select
-                                    value={a.estado}
-                                    onChange={(e) =>
-                                      handleCambiarEstadoActividad(a, e.target.value)
-                                    }
-                                    className="bg-white border border-zinc-200 rounded-md px-2.5 py-1 text-xs text-zinc-700"
-                                  >
-                                    <option value="programada">Programada</option>
-                                    <option value="realizada">Realizada</option>
-                                    <option value="reprogramada">Reprogramada</option>
-                                    <option value="cancelada">Cancelada</option>
-                                  </select>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleEliminarActividad(a.id)}
-                                    className="text-zinc-400 hover:text-rose-600 cursor-pointer"
-                                  >
-                                    <Trash2 size={14} />
-                                  </button>
+                                <div className="sm:col-span-6 text-[13px] font-medium text-zinc-900">
+                                  {a.titulo}
+                                </div>
+                                <div className="sm:col-span-2 text-xs text-zinc-500">
+                                  {a.tipo_display}
+                                </div>
+                                <div className="sm:col-span-2 flex items-center justify-between sm:justify-end gap-3">
+                                  <span className="font-mono text-[11px] text-zinc-500 tnum">
+                                    {checks}/3 verif.
+                                  </span>
+                                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700">
+                                    <StatusDot
+                                      color={
+                                        a.estado === "realizada"
+                                          ? "emerald"
+                                          : a.estado === "cancelada"
+                                            ? "rose"
+                                            : a.estado === "reprogramada"
+                                              ? "amber"
+                                              : "blue"
+                                      }
+                                    />
+                                    {a.estado_display}
+                                  </span>
                                 </div>
                               </div>
                             );
                           })}
                         </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* VISTA AGENDA EDITABLE */}
+                {vistaCrono === "agenda" && (
+                  <div className="space-y-4">
+                    {(mostrarFormAct || actividades.length === 0) && (
+                      <form
+                        onSubmit={async (e) => {
+                          await handleCrearActividad(e);
+                          setMostrarFormAct(false);
+                        }}
+                        className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
+                      >
+                        <input
+                          type="text"
+                          required
+                          placeholder="Nueva actividad o hito PAS"
+                          value={formAct.titulo}
+                          onChange={(e) => setFormAct((f) => ({ ...f, titulo: e.target.value }))}
+                          className="sm:col-span-2 bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                        />
+                        <input
+                          type="date"
+                          required
+                          value={formAct.fecha_inicio}
+                          onChange={(e) => setFormAct((f) => ({ ...f, fecha_inicio: e.target.value }))}
+                          className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                        />
+                        <input
+                          type="time"
+                          value={formAct.hora}
+                          onChange={(e) => setFormAct((f) => ({ ...f, hora: e.target.value }))}
+                          className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                        />
+                        <select
+                          value={formAct.tipo}
+                          onChange={(e) => setFormAct((f) => ({ ...f, tipo: e.target.value }))}
+                          className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                        >
+                          <option value="visita_obra">Visita a obra</option>
+                          <option value="reunion">Reunión / Mesa PAS</option>
+                          <option value="inspeccion">Inspección / F1</option>
+                          <option value="hito">Hito programado</option>
+                          <option value="vencimiento">Vencimiento / Plazo</option>
+                          <option value="otro">Otro</option>
+                        </select>
+                        <button
+                          type="submit"
+                          disabled={guardandoAct}
+                          className="inline-flex items-center justify-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3 py-1.5 cursor-pointer"
+                        >
+                          <Plus size={14} />
+                          Guardar
+                        </button>
+                      </form>
+                    )}
+
+                    {actividadesAgrupadas.length === 0 ? (
+                      <div className="rounded-lg border border-zinc-200/80 bg-white p-8 text-center text-xs text-zinc-500">
+                        Sin actividades agendadas. Pulsa &ldquo;Generar plantilla 21 meses PAS&rdquo; o agenda una fecha arriba.
                       </div>
-                    ))}
+                    ) : (
+                      <div className="space-y-3">
+                        {actividadesAgrupadas.map((grupo) => (
+                          <div
+                            key={grupo.mes}
+                            className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden"
+                          >
+                            <div className="border-b border-zinc-100 bg-zinc-50/70 px-4 py-2 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                              {grupo.mes}
+                            </div>
+                            <div className="divide-y divide-zinc-100">
+                              {grupo.items.map((a) => {
+                                const { day, month } = formatDayShort(a.fecha_inicio);
+                                return (
+                                  <div
+                                    key={a.id}
+                                    className="flex flex-col gap-2.5 px-4 py-2.5 lg:flex-row lg:items-center lg:justify-between hover:bg-zinc-50/60"
+                                  >
+                                    <div className="flex items-center gap-3.5 min-w-0">
+                                      <div className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded border border-zinc-200 bg-zinc-50">
+                                        <span className="font-mono text-sm font-semibold leading-none text-zinc-900 tnum">
+                                          {day}
+                                        </span>
+                                        <span className="mt-0.5 text-[9px] font-medium text-zinc-500">
+                                          {month}
+                                        </span>
+                                      </div>
+                                      <div className="min-w-0 space-y-0.5">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <StatusDot
+                                            color={
+                                              a.estado === "realizada"
+                                                ? "emerald"
+                                                : a.estado === "cancelada"
+                                                  ? "rose"
+                                                  : a.estado === "reprogramada"
+                                                    ? "amber"
+                                                    : "blue"
+                                            }
+                                          />
+                                          {a.mes_numero && (
+                                            <span className="font-mono text-[11px] font-medium text-zinc-500">
+                                              Mes {a.mes_numero} ·
+                                            </span>
+                                          )}
+                                          <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                                            {a.tipo_display} {a.hora ? `· ${a.hora}` : ""}
+                                          </span>
+                                        </div>
+                                        <div className="text-[13px] font-medium text-zinc-900 truncate">
+                                          {a.titulo}
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                      {[
+                                        ["verificador_asistencia", "Asist."],
+                                        ["verificador_acta", "Acta"],
+                                        ["verificador_fotos", "Fotos"],
+                                      ].map(([field, lbl]) => {
+                                        const ok = Boolean(a[field]);
+                                        return (
+                                          <button
+                                            key={field}
+                                            type="button"
+                                            onClick={() =>
+                                              handleActualizarActividadCampo(a, { [field]: !ok })
+                                            }
+                                            className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                                              ok
+                                                ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                                                : "border-zinc-200 bg-white text-zinc-400 hover:text-zinc-700"
+                                            }`}
+                                          >
+                                            {lbl}
+                                          </button>
+                                        );
+                                      })}
+
+                                      <input
+                                        type="date"
+                                        value={a.fecha_inicio || ""}
+                                        onChange={(e) =>
+                                          e.target.value &&
+                                          handleActualizarActividadCampo(a, {
+                                            fecha_inicio: e.target.value,
+                                          })
+                                        }
+                                        className="bg-white border border-zinc-200 rounded-md px-2 py-1 font-mono text-xs text-zinc-700"
+                                      />
+
+                                      <select
+                                        value={a.estado}
+                                        onChange={(e) =>
+                                          handleCambiarEstadoActividad(a, e.target.value)
+                                        }
+                                        className="bg-white border border-zinc-200 rounded-md px-2.5 py-1 text-xs text-zinc-700"
+                                      >
+                                        <option value="programada">Programada</option>
+                                        <option value="realizada">Realizada</option>
+                                        <option value="reprogramada">Reprogramada</option>
+                                        <option value="cancelada">Cancelada</option>
+                                      </select>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleEliminarActividad(a.id)}
+                                        className="text-zinc-400 hover:text-rose-600 cursor-pointer"
+                                      >
+                                        <Trash2 size={14} />
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
