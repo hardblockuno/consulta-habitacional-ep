@@ -111,4 +111,17 @@ class ProyectosEjecucionAdminTests(TestCase):
         self.assertIn("wordprocessingml", res_doc["Content-Type"])
         self.assertGreater(len(res_doc.content), 2000)
 
+        res_pas = self.admin_client.post(
+            f"/api/admin/proyectos-ejecucion/proyectos/{pid}/inicializar-cronograma-pas/",
+            format="json",
+        )
+        self.assertEqual(res_pas.status_code, 200)
+        self.assertEqual(res_pas.data["creadas"], 21)
+
+        res_xlsx = self.admin_client.get(
+            f"/api/admin/proyectos-ejecucion/proyectos/{pid}/exportar-cronograma-xlsx/",
+        )
+        self.assertEqual(res_xlsx.status_code, 200)
+        self.assertIn("spreadsheetml", res_xlsx["Content-Type"])
+
         self.assertEqual(ProyectoEnEjecucion.objects.count(), 1)

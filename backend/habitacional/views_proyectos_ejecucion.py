@@ -5,14 +5,15 @@ import csv
 import io
 import re
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 from django.db.models import Count, Q
 from django.http import HttpResponse
 from django.utils import timezone
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from rest_framework import parsers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -622,6 +623,160 @@ class ProyectoEnEjecucionViewSet(viewsets.ModelViewSet):
             content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         )
         resp["Content-Disposition"] = f'attachment; filename="{slug}.docx"'
+        return resp
+
+    @action(detail=True, methods=["post"], url_path="inicializar-cronograma-pas")
+    def inicializar_cronograma_pas(self, request, pk=None):
+        proyecto = self.get_object()
+        inicio = proyecto.fecha_inicio_obra or date(2026, 12, 18)
+        if not proyecto.fecha_inicio_obra:
+            proyecto.fecha_inicio_obra = inicio
+            proyecto.save(update_fields=["fecha_inicio_obra", "actualizado_en"])
+
+        def _tercer_jueves(year: int, month: int) -> date:
+            d = date(year, month, 1)
+            # weekday(): lunes=0 ... jueves=3
+            offset = (3 - d.weekday()) % 7
+            return d + timedelta(days=offset + 14)
+
+        def _add_months(base: date, offset_months: int) -> date:
+            total_m = (base.month - 1) + offset_months
+            y = base.year + (total_m // 12)
+            m = (total_m % 12) + 1
+            return _tercer_jueves(y, m)
+
+        plantilla_pas = [
+            (1, "Inicio de Obra / Firma Acta Entrega de Terreno", "hito"),
+            (2, "Taller de Socialización Técnico-Social y Elección de Colores", "reunion"),
+            (3, "Charla Legal Art. 150 CC (Patrimonio Reservado) y Deberes/Derechos", "reunion"),
+            (4, "1ª Mesa Trimestral (Cruce Avance Obra vs PAS)", "reunion"),
+            (5, "Hito Vivienda Piloto + Visitas Guiadas por Comité/Etapa", "visita_obra"),
+            (6, "Taller de Obra Gruesa", "visita_obra"),
+            (7, "Charla Prevención de Incendios, Calefacción y Cuidado Equipamiento", "reunion"),
+            (8, "2ª Mesa Trimestral (Avance Obra vs PAS)", "reunion"),
+            (9, "Taller Uso, Cuidado de la Vivienda y Garantías DS49", "reunion"),
+            (10, "Definición y Votación de Criterios de Asignación de Viviendas", "reunion"),
+            (11, "Asignación Prioritaria de Viviendas Especiales (Mov. Reducida / Disc.)", "hito"),
+            (12, "3ª Mesa Trimestral + Validación de Reemplazos", "reunion"),
+            (13, "Taller de Redes Sociales y Servicios Comunales", "reunion"),
+            (14, "Taller de Terminaciones", "visita_obra"),
+            (15, "Votación Nombre de Villa, Calles y Pasajes", "reunion"),
+            (16, "4ª Mesa Trimestral + Asignación Formal de Viviendas (Manzana/Lote)", "hito"),
+            (17, "Elección de Líderes por Sector y Consulta Nuevo Barrio (CNB)", "reunion"),
+            (18, "Taller de Mudanza, Ampliaciones y Procedimiento Postventa SIGEP", "reunion"),
+            (19, "5ª Mesa Trimestral + Inicio Carpeta Antecedentes Escrituración", "reunion"),
+            (20, "Revisión Final Vivienda a Vivienda (Cartilla F1 Social/Técnico)", "inspeccion"),
+            (21, "Cierre de Obras, Recepción y Ceremonia Entrega de Llaves", "hito"),
+        ]
+
+        existentes = set(
+            proyecto.actividades.filter(mes_numero__isnull=False).values_list("mes_numero", flat=True)
+        )
+        creadas = []
+        for mes_num, titulo, tipo in plantilla_pas:
+            if mes_num in existentes:
+                continue
+            fecha_act = inicio if mes_num == 1 else _add_months(inicio, mes_num - 1)
+            creadas.append(
+                ActividadCalendarioProyecto(
+                    proyecto=proyecto,
+                    titulo=titulo,
+                    fecha_inicio=fecha_act,
+                    tipo=tipo,
+                    estado=(
+                        ActividadCalendarioProyecto.ESTADO_PROGRAMADA
+                    ),
+                    mes_numero=mes_num,
+                    es_hito_pas=True,
+                )
+            )
+
+        if creadas:
+            ActividadCalendarioProyecto.objects.bulk_create(creadas)
+
+        actividades = ActividadCalendarioProyectoSerializer(
+            proyecto.actividades.all().order_by("fecha_inicio", "mes_numero", "id"),
+            many=True,
+        ).data
+        return Response({"creadas": len(creadas), "actividades": actividades})
+
+    @action(detail=True, methods=["get"], url_path="exportar-cronograma-xlsx")
+    def exportar_cronograma_xlsx(self, request, pk=None):
+        proyecto = self.get_object()
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "CRONOGRAMA"
+
+        fill_dark = PatternFill("solid", fgColor="18181B")
+        fill_sub = PatternFill("solid", fgColor="F4F4F5")
+        font_white = Font(color="FFFFFF", bold=True, size=10)
+        font_bold = Font(bold=True, size=10)
+        thin = Side(style="thin", color="D4D4D8")
+        b_all = Border(top=thin, bottom=thin, left=thin, right=thin)
+
+        inicio = proyecto.fecha_inicio_obra
+        res_sel = proyecto.fecha_resolucion_seleccion
+        piloto_date = (inicio + timedelta(days=proyecto.plazo_piloto_dias)) if inicio else None
+        exec_total_dias = proyecto.plazo_ejecucion_dias + proyecto.dias_prorroga
+        fin_obra = (inicio + timedelta(days=exec_total_dias)) if inicio else None
+        fin_esc = (fin_obra + timedelta(days=proyecto.plazo_escrituracion_dias)) if fin_obra else None
+
+        ws["A1"] = f"{proyecto.nombre.upper()} · CRONOGRAMA MAESTRO DE EJECUCIÓN"
+        ws["A1"].font = Font(bold=True, size=12)
+
+        plazos_rows = [
+            ["INICIO DE OBRA", inicio.strftime("%d-%m-%Y") if inicio else "Por definir", "Días prórroga:", proyecto.dias_prorroga],
+            ["PLAZO INICIO OBRA SELECCIÓN (90d)", (res_sel + timedelta(days=90)).strftime("%d-%m-%Y") if res_sel else "—", "Avance físico:", f"{proyecto.avance_fisico_pct}%"],
+            [f"VIVIENDA PILOTO ({proyecto.plazo_piloto_dias}d)", piloto_date.strftime("%d-%m-%Y") if piloto_date else "—", "Avance financiero:", f"{proyecto.avance_financiero_pct}%"],
+            [f"TÉRMINO EJECUCIÓN ({exec_total_dias}d)", fin_obra.strftime("%d-%m-%Y") if fin_obra else "—", "Estado:", proyecto.get_estado_display()],
+            [f"ESCRITURACIÓN CBR (+{proyecto.plazo_escrituracion_dias}d)", fin_esc.strftime("%d-%m-%Y") if fin_esc else "—", "", ""],
+        ]
+        for r in plazos_rows:
+            ws.append(r)
+        for row in ws.iter_rows(min_row=2, max_row=6):
+            row[0].font = font_bold
+            row[0].fill = fill_sub
+            for c in row[:4]:
+                c.border = b_all
+
+        ws.append([])
+        headers_t = ["Mes / N°", "Fecha", "Tipo", "Actividad / Hito", "Estado", "Asistencia", "Acta", "Fotos", "Responsable"]
+        ws.append(headers_t)
+        header_row_idx = ws.max_row
+        for c in ws[header_row_idx]:
+            c.fill = fill_dark
+            c.font = font_white
+            c.alignment = Alignment(horizontal="center", vertical="center")
+
+        for idx, act in enumerate(proyecto.actividades.all().order_by("fecha_inicio", "mes_numero", "id"), 1):
+            ws.append([
+                act.mes_numero or idx,
+                act.fecha_inicio.strftime("%d-%m-%Y") if act.fecha_inicio else "",
+                act.get_tipo_display(),
+                act.titulo,
+                act.get_estado_display(),
+                "SI" if act.verificador_asistencia else "NO",
+                "SI" if act.verificador_acta else "NO",
+                "SI" if act.verificador_fotos else "NO",
+                act.responsable or "",
+            ])
+
+        for row in ws.iter_rows(min_row=header_row_idx, max_row=ws.max_row):
+            for c in row:
+                c.border = b_all
+                c.alignment = Alignment(vertical="center", wrap_text=True)
+
+        for col, w in [("A", 10), ("B", 14), ("C", 20), ("D", 46), ("E", 16), ("F", 11), ("G", 10), ("H", 10), ("I", 20)]:
+            ws.column_dimensions[col].width = w
+
+        out = io.BytesIO()
+        wb.save(out)
+        slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", proyecto.nombre).strip("_")[:40] or "proyecto"
+        resp = HttpResponse(
+            out.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        resp["Content-Disposition"] = f'attachment; filename="CRONOGRAMA_MAESTRO_{slug}.xlsx"'
         return resp
 
 

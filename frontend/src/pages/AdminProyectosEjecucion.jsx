@@ -69,6 +69,14 @@ function formatDayShort(fechaStr) {
   };
 }
 
+function addDaysIso(fechaStr, days) {
+  if (!fechaStr) return "";
+  const d = new Date(`${fechaStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return "";
+  d.setDate(d.getDate() + Number(days || 0));
+  return d.toISOString().slice(0, 10);
+}
+
 export default function AdminProyectosEjecucion() {
   const tableCaptionId = useId();
   const [proyectos, setProyectos] = useState([]);
@@ -151,6 +159,9 @@ export default function AdminProyectosEjecucion() {
     notas: "",
   });
   const [guardandoAct, setGuardandoAct] = useState(false);
+  const [inicializandoPas, setInicializandoPas] = useState(false);
+  const [exportandoCrono, setExportandoCrono] = useState(false);
+  const [prorrogaInput, setProrrogaInput] = useState("0");
 
   // Asistente y generador de Minutas
   const [minutaForm, setMinutaForm] = useState({
@@ -188,6 +199,7 @@ export default function AdminProyectosEjecucion() {
     if (proyectoActivo) {
       setAvanceFisicoInput(String(proyectoActivo.avance_fisico_pct ?? "0"));
       setAvanceFinancieroInput(String(proyectoActivo.avance_financiero_pct ?? "0"));
+      setProrrogaInput(String(proyectoActivo.dias_prorroga ?? "0"));
       setFiltroColumna(null);
       setFiltroInteligente(null);
       setBusquedaBase("");
@@ -464,6 +476,63 @@ export default function AdminProyectosEjecucion() {
       setActividades((prev) => prev.map((a) => (a.id === act.id ? res.data : a)));
     } catch {
       setAviso({ tipo: "error", texto: "No se pudo actualizar la actividad." });
+    }
+  }
+
+  async function handleActualizarActividadCampo(act, campos) {
+    try {
+      const res = await api.patch(`/admin/proyectos-ejecucion/actividades/${act.id}/`, campos);
+      setActividades((prev) =>
+        prev
+          .map((a) => (a.id === act.id ? res.data : a))
+          .sort((a, b) => a.fecha_inicio.localeCompare(b.fecha_inicio))
+      );
+    } catch {
+      setAviso({ tipo: "error", texto: "No se pudo actualizar la actividad." });
+    }
+  }
+
+  async function handleInicializarCronogramaPAS() {
+    if (!proyectoActivo) return;
+    setInicializandoPas(true);
+    setAviso({ tipo: "", texto: "" });
+    try {
+      const res = await api.post(
+        `/admin/proyectos-ejecucion/proyectos/${proyectoActivo.id}/inicializar-cronograma-pas/`
+      );
+      setActividades(res.data.actividades || []);
+      setAviso({
+        tipo: "ok",
+        texto: `Cronograma PAS actualizado: ${res.data.creadas} actividades programadas automáticamente.`,
+      });
+    } catch {
+      setAviso({ tipo: "error", texto: "No se pudo generar la plantilla PAS." });
+    } finally {
+      setInicializandoPas(false);
+    }
+  }
+
+  async function handleExportarCronogramaXlsx() {
+    if (!proyectoActivo) return;
+    setExportandoCrono(true);
+    try {
+      const res = await api.get(
+        `/admin/proyectos-ejecucion/proyectos/${proyectoActivo.id}/exportar-cronograma-xlsx/`,
+        { responseType: "blob" }
+      );
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement("a");
+      a.href = url;
+      const slug = (proyectoActivo.nombre || "proyecto").replace(/[^a-zA-Z0-9_-]+/g, "_");
+      a.download = `CRONOGRAMA_MAESTRO_${slug}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      setAviso({ tipo: "error", texto: "No se pudo exportar el cronograma a Excel." });
+    } finally {
+      setExportandoCrono(false);
     }
   }
 
@@ -902,7 +971,7 @@ export default function AdminProyectosEjecucion() {
               { id: "pendientes", label: `Pendientes (${pendientesActivosCount})`, icon: ListChecks },
               { id: "hitos", label: `Hitos y Nodos (${hitos.length})`, icon: Milestone },
               { id: "documentos", label: `Documentación (${documentos.length})`, icon: FolderOpen },
-              { id: "calendario", label: `Calendario (${actividades.length})`, icon: Calendar },
+              { id: "calendario", label: `Cronograma Maestro (${actividades.length})`, icon: Calendar },
               { id: "minutas", label: "Minutas", icon: FileText },
             ].map((t) => {
               const Icon = t.icon;
@@ -1823,141 +1892,294 @@ export default function AdminProyectosEjecucion() {
             </div>
           )}
 
-          {/* PESTAÑA 5: CALENDARIO AGRUPADO POR MES */}
-          {tab === "calendario" && (
-            <div className="space-y-4">
-              <form
-                onSubmit={handleCrearActividad}
-                className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
-              >
-                <input
-                  type="text"
-                  required
-                  placeholder="Actividad de ejecución"
-                  value={formAct.titulo}
-                  onChange={(e) => setFormAct((f) => ({ ...f, titulo: e.target.value }))}
-                  className="sm:col-span-2 bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                />
-                <input
-                  type="date"
-                  required
-                  value={formAct.fecha_inicio}
-                  onChange={(e) => setFormAct((f) => ({ ...f, fecha_inicio: e.target.value }))}
-                  className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                />
-                <input
-                  type="time"
-                  value={formAct.hora}
-                  onChange={(e) => setFormAct((f) => ({ ...f, hora: e.target.value }))}
-                  className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                />
-                <select
-                  value={formAct.tipo}
-                  onChange={(e) => setFormAct((f) => ({ ...f, tipo: e.target.value }))}
-                  className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                >
-                  <option value="visita_obra">Visita a obra</option>
-                  <option value="reunion">Reunión de coordinación</option>
-                  <option value="inspeccion">Inspección / ITO</option>
-                  <option value="hito">Hito programado</option>
-                  <option value="vencimiento">Vencimiento / Plazo</option>
-                  <option value="otro">Otro</option>
-                </select>
-                <button
-                  type="submit"
-                  disabled={guardandoAct}
-                  className="inline-flex items-center justify-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3 py-1.5 cursor-pointer"
-                >
-                  <Plus size={14} />
-                  Programar
-                </button>
-              </form>
+          {/* PESTAÑA 5: CRONOGRAMA MAESTRO AUTOMÁTICO */}
+          {tab === "calendario" && (() => {
+            const inicio = proyectoActivo.fecha_inicio_obra;
+            const pilotoDias = Number(proyectoActivo.plazo_piloto_dias || 120);
+            const execDias = Number(proyectoActivo.plazo_ejecucion_dias || 630);
+            const prorrogaDias = Number(prorrogaInput || 0);
+            const escDias = Number(proyectoActivo.plazo_escrituracion_dias || 90);
+            const fechaPiloto = addDaysIso(inicio, pilotoDias);
+            const fechaFinObra = addDaysIso(inicio, execDias + prorrogaDias);
+            const fechaFinEsc = addDaysIso(fechaFinObra, escDias);
+            const realizadasCount = actividades.filter((a) => a.estado === "realizada").length;
+            const pasPct = actividades.length > 0 ? Math.round((realizadasCount / actividades.length) * 100) : 0;
 
-              {actividadesAgrupadas.length === 0 ? (
-                <div className="rounded-lg border border-zinc-200/80 bg-white p-8 text-center text-xs text-zinc-500">
-                  Sin actividades programadas en el calendario.
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {actividadesAgrupadas.map((grupo) => (
-                    <div
-                      key={grupo.mes}
-                      className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden"
-                    >
-                      <div className="border-b border-zinc-100 bg-zinc-50/70 px-4 py-2 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                        {grupo.mes}
+            return (
+              <div className="space-y-4">
+                {/* Panel automático de Plazos Contractuales y Avance PAS */}
+                <div className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-4 py-2.5">
+                    <div className="flex items-center gap-3">
+                      <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                        Plazos Contractuales Automáticos
+                      </span>
+                      <span className="font-mono text-xs font-medium text-zinc-700 tnum">
+                        PAS: {realizadasCount}/{actividades.length} ({pasPct}%)
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleInicializarCronogramaPAS}
+                        disabled={inicializandoPas}
+                        className="inline-flex items-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-xs font-medium rounded-md px-3 py-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {inicializandoPas && <Loader2 size={12} className="animate-spin" />}
+                        Generar plantilla 21 meses PAS
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleExportarCronogramaXlsx}
+                        disabled={exportandoCrono}
+                        className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 text-xs font-medium rounded-md px-3 py-1.5 cursor-pointer"
+                      >
+                        <Download size={12} />
+                        Exportar (.xlsx)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 divide-y divide-zinc-100 sm:grid-cols-5 sm:divide-y-0 sm:divide-x">
+                    <div className="px-3.5 py-2.5">
+                      <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                        Inicio Obra
                       </div>
-                      <div className="divide-y divide-zinc-100">
-                        {grupo.items.map((a) => {
-                          const { day, month } = formatDayShort(a.fecha_inicio);
-                          return (
-                            <div
-                              key={a.id}
-                              className="flex flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between hover:bg-zinc-50/60"
-                            >
-                              <div className="flex items-center gap-3.5">
-                                <div className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded border border-zinc-200 bg-zinc-50">
-                                  <span className="font-mono text-sm font-semibold leading-none text-zinc-900 tnum">
-                                    {day}
-                                  </span>
-                                  <span className="mt-0.5 text-[9px] font-medium text-zinc-500">
-                                    {month}
-                                  </span>
-                                </div>
-                                <div className="space-y-0.5">
-                                  <div className="flex items-center gap-2">
-                                    <StatusDot
-                                      color={
-                                        a.estado === "realizada"
-                                          ? "emerald"
-                                          : a.estado === "cancelada"
-                                            ? "rose"
-                                            : a.estado === "reprogramada"
-                                              ? "amber"
-                                              : "blue"
-                                      }
-                                    />
-                                    <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-                                      {a.tipo_display} {a.hora ? `· ${a.hora}` : ""}
-                                    </span>
-                                  </div>
-                                  <div className="text-[13px] font-medium text-zinc-900">
-                                    {a.titulo}
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-2">
-                                <select
-                                  value={a.estado}
-                                  onChange={(e) =>
-                                    handleCambiarEstadoActividad(a, e.target.value)
-                                  }
-                                  className="bg-white border border-zinc-200 rounded-md px-2.5 py-1 text-xs text-zinc-700"
-                                >
-                                  <option value="programada">Programada</option>
-                                  <option value="realizada">Realizada</option>
-                                  <option value="reprogramada">Reprogramada</option>
-                                  <option value="cancelada">Cancelada</option>
-                                </select>
-                                <button
-                                  type="button"
-                                  onClick={() => handleEliminarActividad(a.id)}
-                                  className="text-zinc-400 hover:text-rose-600 cursor-pointer"
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
+                      <div className="mt-0.5 font-mono text-xs font-semibold text-zinc-900">
+                        {inicio || "Por definir"}
                       </div>
                     </div>
-                  ))}
+                    <div className="px-3.5 py-2.5">
+                      <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                        Piloto ({pilotoDias}d)
+                      </div>
+                      <div className="mt-0.5 font-mono text-xs font-semibold text-zinc-900">
+                        {fechaPiloto || "—"}
+                      </div>
+                    </div>
+                    <div className="px-3.5 py-2.5">
+                      <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                        Prórroga (días)
+                      </div>
+                      <input
+                        type="number"
+                        min="0"
+                        value={prorrogaInput}
+                        onChange={(e) => setProrrogaInput(e.target.value)}
+                        onBlur={() =>
+                          handleActualizarCabecera({
+                            dias_prorroga: Math.max(0, parseInt(prorrogaInput || "0", 10) || 0),
+                          })
+                        }
+                        className="mt-0.5 w-20 bg-transparent font-mono text-xs font-semibold text-zinc-900 focus:outline-none focus:underline"
+                      />
+                    </div>
+                    <div className="px-3.5 py-2.5">
+                      <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                        Término Obra ({execDias + prorrogaDias}d)
+                      </div>
+                      <div className="mt-0.5 font-mono text-xs font-semibold text-zinc-900">
+                        {fechaFinObra || "—"}
+                      </div>
+                    </div>
+                    <div className="px-3.5 py-2.5">
+                      <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                        Escrituración (+{escDias}d)
+                      </div>
+                      <div className="mt-0.5 font-mono text-xs font-semibold text-zinc-900">
+                        {fechaFinEsc || "—"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="px-4 py-2 border-t border-zinc-100 bg-zinc-50/40">
+                    <progress
+                      max={Math.max(actividades.length, 1)}
+                      value={realizadasCount}
+                      className={`sigep-progress ${
+                        actividades.length > 0 && realizadasCount === actividades.length
+                          ? "sigep-progress-done"
+                          : ""
+                      }`}
+                    />
+                  </div>
                 </div>
-              )}
-            </div>
-          )}
+
+                {/* Agregar nueva actividad al Cronograma */}
+                <form
+                  onSubmit={handleCrearActividad}
+                  className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
+                >
+                  <input
+                    type="text"
+                    required
+                    placeholder="Nueva actividad o hito PAS"
+                    value={formAct.titulo}
+                    onChange={(e) => setFormAct((f) => ({ ...f, titulo: e.target.value }))}
+                    className="sm:col-span-2 bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                  />
+                  <input
+                    type="date"
+                    required
+                    value={formAct.fecha_inicio}
+                    onChange={(e) => setFormAct((f) => ({ ...f, fecha_inicio: e.target.value }))}
+                    className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                  />
+                  <input
+                    type="time"
+                    value={formAct.hora}
+                    onChange={(e) => setFormAct((f) => ({ ...f, hora: e.target.value }))}
+                    className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                  />
+                  <select
+                    value={formAct.tipo}
+                    onChange={(e) => setFormAct((f) => ({ ...f, tipo: e.target.value }))}
+                    className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                  >
+                    <option value="visita_obra">Visita a obra</option>
+                    <option value="reunion">Reunión / Mesa PAS</option>
+                    <option value="inspeccion">Inspección / F1</option>
+                    <option value="hito">Hito programado</option>
+                    <option value="vencimiento">Vencimiento / Plazo</option>
+                    <option value="otro">Otro</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={guardandoAct}
+                    className="inline-flex items-center justify-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3 py-1.5 cursor-pointer"
+                  >
+                    <Plus size={14} />
+                    Agendar
+                  </button>
+                </form>
+
+                {actividadesAgrupadas.length === 0 ? (
+                  <div className="rounded-lg border border-zinc-200/80 bg-white p-8 text-center text-xs text-zinc-500">
+                    Sin actividades agendadas. Pulsa &ldquo;Generar plantilla 21 meses PAS&rdquo; o agenda una fecha arriba.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {actividadesAgrupadas.map((grupo) => (
+                      <div
+                        key={grupo.mes}
+                        className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden"
+                      >
+                        <div className="border-b border-zinc-100 bg-zinc-50/70 px-4 py-2 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                          {grupo.mes}
+                        </div>
+                        <div className="divide-y divide-zinc-100">
+                          {grupo.items.map((a) => {
+                            const { day, month } = formatDayShort(a.fecha_inicio);
+                            return (
+                              <div
+                                key={a.id}
+                                className="flex flex-col gap-2.5 px-4 py-2.5 lg:flex-row lg:items-center lg:justify-between hover:bg-zinc-50/60"
+                              >
+                                <div className="flex items-center gap-3.5 min-w-0">
+                                  <div className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded border border-zinc-200 bg-zinc-50">
+                                    <span className="font-mono text-sm font-semibold leading-none text-zinc-900 tnum">
+                                      {day}
+                                    </span>
+                                    <span className="mt-0.5 text-[9px] font-medium text-zinc-500">
+                                      {month}
+                                    </span>
+                                  </div>
+                                  <div className="min-w-0 space-y-0.5">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <StatusDot
+                                        color={
+                                          a.estado === "realizada"
+                                            ? "emerald"
+                                            : a.estado === "cancelada"
+                                              ? "rose"
+                                              : a.estado === "reprogramada"
+                                                ? "amber"
+                                                : "blue"
+                                        }
+                                      />
+                                      {a.mes_numero && (
+                                        <span className="font-mono text-[11px] font-medium text-zinc-500">
+                                          Mes {a.mes_numero} ·
+                                        </span>
+                                      )}
+                                      <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                                        {a.tipo_display} {a.hora ? `· ${a.hora}` : ""}
+                                      </span>
+                                    </div>
+                                    <div className="text-[13px] font-medium text-zinc-900 truncate">
+                                      {a.titulo}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                  {/* 3 Verificadores SERVIU en 1 clic */}
+                                  {[
+                                    ["verificador_asistencia", "Asist."],
+                                    ["verificador_acta", "Acta"],
+                                    ["verificador_fotos", "Fotos"],
+                                  ].map(([field, lbl]) => {
+                                    const ok = Boolean(a[field]);
+                                    return (
+                                      <button
+                                        key={field}
+                                        type="button"
+                                        onClick={() =>
+                                          handleActualizarActividadCampo(a, { [field]: !ok })
+                                        }
+                                        className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                                          ok
+                                            ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                                            : "border-zinc-200 bg-white text-zinc-400 hover:text-zinc-700"
+                                        }`}
+                                      >
+                                        {lbl}
+                                      </button>
+                                    );
+                                  })}
+
+                                  <input
+                                    type="date"
+                                    value={a.fecha_inicio || ""}
+                                    onChange={(e) =>
+                                      e.target.value &&
+                                      handleActualizarActividadCampo(a, {
+                                        fecha_inicio: e.target.value,
+                                      })
+                                    }
+                                    className="bg-white border border-zinc-200 rounded-md px-2 py-1 font-mono text-xs text-zinc-700"
+                                  />
+
+                                  <select
+                                    value={a.estado}
+                                    onChange={(e) =>
+                                      handleCambiarEstadoActividad(a, e.target.value)
+                                    }
+                                    className="bg-white border border-zinc-200 rounded-md px-2.5 py-1 text-xs text-zinc-700"
+                                  >
+                                    <option value="programada">Programada</option>
+                                    <option value="realizada">Realizada</option>
+                                    <option value="reprogramada">Reprogramada</option>
+                                    <option value="cancelada">Cancelada</option>
+                                  </select>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleEliminarActividad(a.id)}
+                                    className="text-zinc-400 hover:text-rose-600 cursor-pointer"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           {/* PESTAÑA 6: ASISTENTE Y GENERADOR DE MINUTAS */}
           {tab === "minutas" && (
             <div className="space-y-4">

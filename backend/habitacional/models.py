@@ -726,8 +726,13 @@ class ProyectoEnEjecucion(TimeStampedModel):
         related_name="proyectos_ejecucion",
     )
     codigo = models.CharField(max_length=60, blank=True)
+    fecha_resolucion_seleccion = models.DateField(null=True, blank=True)
     fecha_inicio_obra = models.DateField(null=True, blank=True)
     fecha_termino_estimada = models.DateField(null=True, blank=True)
+    plazo_piloto_dias = models.PositiveIntegerField(default=120)
+    plazo_ejecucion_dias = models.PositiveIntegerField(default=630)
+    plazo_escrituracion_dias = models.PositiveIntegerField(default=90)
+    dias_prorroga = models.PositiveIntegerField(default=0)
     avance_fisico_pct = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     avance_financiero_pct = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     estado = models.CharField(
@@ -891,6 +896,11 @@ class ActividadCalendarioProyecto(TimeStampedModel):
     estado = models.CharField(max_length=24, choices=ESTADO_CHOICES, default=ESTADO_PROGRAMADA)
     responsable = models.CharField(max_length=150, blank=True)
     notas = models.TextField(blank=True)
+    mes_numero = models.PositiveSmallIntegerField(null=True, blank=True)
+    es_hito_pas = models.BooleanField(default=True)
+    verificador_asistencia = models.BooleanField(default=False)
+    verificador_acta = models.BooleanField(default=False)
+    verificador_fotos = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["fecha_inicio", "hora", "id"]
