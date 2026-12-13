@@ -1,6 +1,8 @@
 import {
   Calendar,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Database,
   Download,
   FileText,
@@ -86,6 +88,66 @@ function formatDateCl(fechaStr) {
     .replace(/\./g, "");
 }
 
+function getMonthColumns(startIso, endIso) {
+  const start = startIso ? new Date(`${startIso}T00:00:00`) : new Date();
+  const end = endIso ? new Date(`${endIso}T00:00:00`) : new Date(start.getFullYear() + 2, start.getMonth(), 1);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return [];
+  const cols = [];
+  const cur = new Date(start.getFullYear(), start.getMonth(), 1);
+  const limit = new Date(end.getFullYear(), end.getMonth(), 1);
+  let guard = 0;
+  while (cur <= limit && guard < 60) {
+    const year = cur.getFullYear();
+    const month = cur.getMonth();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    cols.push({
+      key: `${year}-${String(month + 1).padStart(2, "0")}`,
+      year,
+      month,
+      label: cur.toLocaleDateString("es-CL", { month: "short" }).replace(".", ""),
+      startMs: new Date(year, month, 1).getTime(),
+      endMs: new Date(year, month, daysInMonth, 23, 59, 59).getTime(),
+    });
+    cur.setMonth(cur.getMonth() + 1);
+    guard += 1;
+  }
+  return cols;
+}
+
+function buildCalendarGrid(year, month) {
+  const firstDay = new Date(year, month, 1);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  // Lunes = 0 ... Domingo = 6
+  const startOffset = (firstDay.getDay() + 6) % 7;
+  const cells = [];
+  for (let i = 0; i < startOffset; i++) {
+    const prevDate = new Date(year, month, 1 - (startOffset - i));
+    cells.push({
+      iso: prevDate.toISOString().slice(0, 10),
+      day: prevDate.getDate(),
+      inMonth: false,
+    });
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dt = new Date(year, month, d);
+    cells.push({
+      iso: dt.toISOString().slice(0, 10),
+      day: d,
+      inMonth: true,
+    });
+  }
+  while (cells.length % 7 !== 0) {
+    const nextIdx = cells.length - (startOffset + daysInMonth) + 1;
+    const nextDate = new Date(year, month + 1, nextIdx);
+    cells.push({
+      iso: nextDate.toISOString().slice(0, 10),
+      day: nextDate.getDate(),
+      inMonth: false,
+    });
+  }
+  return cells;
+}
+
 export default function AdminProyectosEjecucion() {
   const tableCaptionId = useId();
   const [proyectos, setProyectos] = useState([]);
@@ -130,7 +192,14 @@ export default function AdminProyectosEjecucion() {
   const [mostrarFormHito, setMostrarFormHito] = useState(false);
   const [mostrarFormDoc, setMostrarFormDoc] = useState(false);
   const [mostrarFormAct, setMostrarFormAct] = useState(false);
-  const [vistaCrono, setVistaCrono] = useState("presentacion"); // "presentacion" | "agenda"
+  const [vistaCrono, setVistaCrono] = useState("gantt"); // "gantt" | "calendario" | "presentacion" | "agenda"
+  const [ganttEscala, setGanttEscala] = useState("mensual"); // "mensual" | "trimestral"
+  const [ganttFiltro, setGanttFiltro] = useState("todos"); // "todos" | "programada" | "realizada" | "reprogramada"
+  const [actividadActivaId, setActividadActivaId] = useState(null);
+  const [calMes, setCalMes] = useState(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
   const busquedaBaseDebounced = useDebounce(busquedaBase, 180);
 
   // Formularios rápidos
@@ -2031,10 +2100,12 @@ export default function AdminProyectosEjecucion() {
               <div className="space-y-4">
                 {/* Barra superior de control del Cronograma Maestro */}
                 <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="inline-flex bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/70">
+                  <div className="inline-flex flex-wrap bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/70">
                     {[
-                      ["presentacion", "Vista Presentación"],
-                      ["agenda", `Agenda Editable (${actividades.length})`],
+                      ["gantt", "Carta Gantt"],
+                      ["calendario", "Calendario"],
+                      ["presentacion", "Presentación"],
+                      ["agenda", `Agenda (${actividades.length})`],
                     ].map(([id, lbl]) => (
                       <button
                         key={id}
@@ -2052,7 +2123,7 @@ export default function AdminProyectosEjecucion() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {vistaCrono === "agenda" && (
+                    {(vistaCrono === "agenda" || vistaCrono === "calendario" || vistaCrono === "gantt") && (
                       <button
                         type="button"
                         onClick={() => setMostrarFormAct((v) => !v)}
@@ -2165,6 +2236,787 @@ export default function AdminProyectosEjecucion() {
                     </div>
                   </div>
                 </div>
+
+                {/* FORMULARIO RÁPIDO COMPARTIDO (GANTT / CALENDARIO / AGENDA) */}
+                {(mostrarFormAct || (vistaCrono === "agenda" && actividades.length === 0)) && (
+                  <form
+                    onSubmit={async (e) => {
+                      await handleCrearActividad(e);
+                      setMostrarFormAct(false);
+                    }}
+                    className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
+                  >
+                    <input
+                      type="text"
+                      required
+                      placeholder="Nueva actividad o hito PAS"
+                      value={formAct.titulo}
+                      onChange={(e) => setFormAct((f) => ({ ...f, titulo: e.target.value }))}
+                      className="sm:col-span-2 bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                    />
+                    <input
+                      type="date"
+                      required
+                      value={formAct.fecha_inicio}
+                      onChange={(e) => setFormAct((f) => ({ ...f, fecha_inicio: e.target.value }))}
+                      className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                    />
+                    <input
+                      type="time"
+                      value={formAct.hora}
+                      onChange={(e) => setFormAct((f) => ({ ...f, hora: e.target.value }))}
+                      className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                    />
+                    <select
+                      value={formAct.tipo}
+                      onChange={(e) => setFormAct((f) => ({ ...f, tipo: e.target.value }))}
+                      className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                    >
+                      <option value="visita_obra">Visita a obra</option>
+                      <option value="reunion">Reunión / Mesa PAS</option>
+                      <option value="inspeccion">Inspección / F1</option>
+                      <option value="hito">Hito programado</option>
+                      <option value="vencimiento">Vencimiento / Plazo</option>
+                      <option value="otro">Otro</option>
+                    </select>
+                    <button
+                      type="submit"
+                      disabled={guardandoAct}
+                      className="bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3 py-1.5 cursor-pointer"
+                    >
+                      {guardandoAct ? "Guardando..." : "Guardar"}
+                    </button>
+                  </form>
+                )}
+
+                {/* INSPECTOR RÁPIDO DE ACTIVIDAD SELECCIONADA (GANTT / CALENDARIO) */}
+                {(vistaCrono === "gantt" || vistaCrono === "calendario") &&
+                  (() => {
+                    const actSel = actividades.find((x) => x.id === actividadActivaId);
+                    if (!actSel) return null;
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 shadow-2xs">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <StatusDot
+                            color={
+                              actSel.estado === "realizada"
+                                ? "emerald"
+                                : actSel.estado === "cancelada"
+                                  ? "rose"
+                                  : actSel.estado === "reprogramada"
+                                    ? "amber"
+                                    : "blue"
+                            }
+                          />
+                          <div className="min-w-0">
+                            <div className="truncate text-[13px] font-semibold text-zinc-900">
+                              {actSel.mes_numero ? `PAS ${String(actSel.mes_numero).padStart(2, "0")} · ` : ""}
+                              {actSel.titulo}
+                            </div>
+                            <div className="text-[11px] text-zinc-500">
+                              {actSel.tipo_display}
+                              {actSel.lugar ? ` · ${actSel.lugar}` : ""}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="date"
+                            value={actSel.fecha_inicio || ""}
+                            onChange={(e) =>
+                              handleActualizarActividadCampos(actSel.id, {
+                                fecha_inicio: e.target.value,
+                              })
+                            }
+                            className="bg-zinc-50 border border-zinc-200 rounded px-2 py-1 font-mono text-[11px] text-zinc-800"
+                          />
+                          <select
+                            value={actSel.estado}
+                            onChange={(e) =>
+                              handleActualizarActividadCampos(actSel.id, { estado: e.target.value })
+                            }
+                            className="bg-zinc-50 border border-zinc-200 rounded px-2 py-1 text-[11px] font-medium text-zinc-800 cursor-pointer"
+                          >
+                            <option value="programada">Programada</option>
+                            <option value="realizada">Realizada</option>
+                            <option value="reprogramada">Reprogramada</option>
+                            <option value="cancelada">Cancelada</option>
+                          </select>
+                          <div className="flex items-center gap-1 border-l border-zinc-200 pl-2">
+                            {[
+                              ["verificador_asistencia", "Asist."],
+                              ["verificador_acta", "Acta"],
+                              ["verificador_fotos", "Fotos"],
+                            ].map(([campo, lbl]) => {
+                              const activo = Boolean(actSel[campo]);
+                              return (
+                                <button
+                                  key={campo}
+                                  type="button"
+                                  onClick={() =>
+                                    handleActualizarActividadCampos(actSel.id, { [campo]: !activo })
+                                  }
+                                  className={`rounded border px-2 py-0.5 text-[11px] font-medium cursor-pointer transition-colors ${
+                                    activo
+                                      ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                                      : "border-zinc-200 bg-white text-zinc-500 hover:bg-zinc-50"
+                                  }`}
+                                >
+                                  {activo ? `✓ ${lbl}` : lbl}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setActividadActivaId(null)}
+                            className="ml-1 rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 cursor-pointer"
+                            title="Cerrar inspector"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                {/* VISTA CARTA GANTT DINÁMICA */}
+                {vistaCrono === "gantt" &&
+                  (() => {
+                    const hoyIso = new Date().toISOString().slice(0, 10);
+                    const fechasValidas = actividades
+                      .flatMap((a) => [a.fecha_inicio, a.fecha_fin])
+                      .filter(Boolean);
+                    const todasFechas = [inicio, fechaFinEsc, ...fechasValidas].filter(Boolean).sort();
+                    const minIso = todasFechas[0] || hoyIso;
+                    const maxIso = todasFechas[todasFechas.length - 1] || addDaysIso(minIso, 630);
+                    const monthCols = getMonthColumns(minIso, maxIso);
+                    const rangeStartMs = monthCols[0]?.startMs ?? new Date(`${minIso}T00:00:00`).getTime();
+                    const rangeEndMs =
+                      monthCols[monthCols.length - 1]?.endMs ?? new Date(`${maxIso}T23:59:59`).getTime();
+                    const totalMs = Math.max(rangeEndMs - rangeStartMs, 1);
+
+                    const toPct = (isoStr) => {
+                      if (!isoStr) return null;
+                      const ms = new Date(`${isoStr}T12:00:00`).getTime();
+                      if (Number.isNaN(ms)) return null;
+                      return Math.max(0, Math.min(100, ((ms - rangeStartMs) / totalMs) * 100));
+                    };
+
+                    const actividadesFiltradas = actividades.filter((a) =>
+                      ganttFiltro === "todos" ? true : a.estado === ganttFiltro
+                    );
+
+                    // Agrupación de columnas por año
+                    const yearsMeta = [];
+                    for (const col of monthCols) {
+                      const last = yearsMeta[yearsMeta.length - 1];
+                      if (last && last.year === col.year) {
+                        last.count += 1;
+                      } else {
+                        yearsMeta.push({ year: col.year, count: 1 });
+                      }
+                    }
+
+                    // Agrupación trimestral si escala === "trimestral"
+                    const quarterCols = [];
+                    if (ganttEscala === "trimestral") {
+                      for (const col of monthCols) {
+                        const q = Math.floor(col.month / 3) + 1;
+                        const qKey = `${col.year}-T${q}`;
+                        const last = quarterCols[quarterCols.length - 1];
+                        if (last && last.key === qKey) {
+                          last.endMs = col.endMs;
+                        } else {
+                          quarterCols.push({
+                            key: qKey,
+                            label: `T${q} ${String(col.year).slice(-2)}`,
+                            startMs: col.startMs,
+                            endMs: col.endMs,
+                          });
+                        }
+                      }
+                    }
+
+                    const timelineMinWidth =
+                      ganttEscala === "mensual"
+                        ? `${Math.max(monthCols.length * 64, 720)}px`
+                        : "100%";
+
+                    const markers = [
+                      { label: "Inicio", iso: inicio, cls: "border-zinc-400 text-zinc-600" },
+                      { label: "Piloto", iso: fechaPiloto, cls: "border-amber-400 text-amber-700" },
+                      { label: "Término", iso: fechaFinObra, cls: "border-zinc-500 text-zinc-700" },
+                      { label: "CBR", iso: fechaFinEsc, cls: "border-zinc-400 text-zinc-500" },
+                      { label: "Hoy", iso: hoyIso, cls: "border-blue-500 text-blue-700 font-semibold" },
+                    ]
+                      .map((m) => ({ ...m, pct: toPct(m.iso) }))
+                      .filter((m) => m.pct !== null);
+
+                    const pInicio = toPct(inicio);
+                    const pPiloto = toPct(fechaPiloto);
+                    const pFinObra = toPct(fechaFinObra);
+                    const pFinEsc = toPct(fechaFinEsc);
+
+                    return (
+                      <div className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden">
+                        {/* Barra de herramientas Gantt */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 bg-zinc-50/60 px-4 py-2.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="inline-flex rounded-md border border-zinc-200 bg-white p-0.5">
+                              {[
+                                ["mensual", "Mensual"],
+                                ["trimestral", "Trimestral"],
+                              ].map(([esc, lbl]) => (
+                                <button
+                                  key={esc}
+                                  type="button"
+                                  onClick={() => setGanttEscala(esc)}
+                                  className={`rounded px-2.5 py-0.5 text-[11px] font-medium cursor-pointer transition-colors ${
+                                    ganttEscala === esc
+                                      ? "bg-zinc-900 text-white"
+                                      : "text-zinc-600 hover:text-zinc-900"
+                                  }`}
+                                >
+                                  {lbl}
+                                </button>
+                              ))}
+                            </div>
+
+                            <div className="inline-flex rounded-md border border-zinc-200 bg-white p-0.5">
+                              {[
+                                ["todos", "Todos"],
+                                ["programada", "Programadas"],
+                                ["realizada", "Realizadas"],
+                                ["reprogramada", "Reprog."],
+                              ].map(([flt, lbl]) => (
+                                <button
+                                  key={flt}
+                                  type="button"
+                                  onClick={() => setGanttFiltro(flt)}
+                                  className={`rounded px-2 py-0.5 text-[11px] font-medium cursor-pointer transition-colors ${
+                                    ganttFiltro === flt
+                                      ? "bg-zinc-900 text-white"
+                                      : "text-zinc-600 hover:text-zinc-900"
+                                  }`}
+                                >
+                                  {lbl}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
+                            <span className="inline-flex items-center gap-1.5">
+                              <StatusDot color="emerald" /> Realizada
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <StatusDot color="blue" /> Programada
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <StatusDot color="amber" /> Reprogramada
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="inline-block h-2.5 w-0.5 bg-blue-500" /> Hoy
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Cuerpo scrollable de Carta Gantt */}
+                        <div className="w-full overflow-x-auto">
+                          <div style={{ minWidth: ganttEscala === "mensual" ? `calc(272px + ${timelineMinWidth})` : "100%" }}>
+                            {/* Cabecera de Años y Meses/Trimestres */}
+                            <div className="flex border-b border-zinc-200/80 bg-zinc-50/40">
+                              <div className="sticky left-0 z-20 w-64 sm:w-72 shrink-0 border-r border-zinc-200/80 bg-zinc-50 px-3.5 py-2 flex items-end justify-between">
+                                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                                  Actividad / Hito PAS
+                                </span>
+                                <span className="font-mono text-[10px] text-zinc-400 tnum">
+                                  {actividadesFiltradas.length} items
+                                </span>
+                              </div>
+
+                              <div className="flex-1 min-w-0">
+                                {ganttEscala === "mensual" ? (
+                                  <>
+                                    <div
+                                      className="grid border-b border-zinc-200/60"
+                                      style={{
+                                        gridTemplateColumns: `repeat(${monthCols.length}, minmax(64px, 1fr))`,
+                                      }}
+                                    >
+                                      {yearsMeta.map((ym) => (
+                                        <div
+                                          key={ym.year}
+                                          style={{ gridColumn: `span ${ym.count}` }}
+                                          className="border-r border-zinc-200/70 px-2 py-1 text-[11px] font-semibold text-zinc-700 font-mono"
+                                        >
+                                          {ym.year}
+                                        </div>
+                                      ))}
+                                    </div>
+                                    <div
+                                      className="grid"
+                                      style={{
+                                        gridTemplateColumns: `repeat(${monthCols.length}, minmax(64px, 1fr))`,
+                                      }}
+                                    >
+                                      {monthCols.map((col) => (
+                                        <div
+                                          key={col.key}
+                                          className="border-r border-zinc-100 px-1.5 py-1 text-center text-[10px] font-medium uppercase tracking-wider text-zinc-500"
+                                        >
+                                          {col.label}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </>
+                                ) : (
+                                  <div
+                                    className="grid h-full"
+                                    style={{
+                                      gridTemplateColumns: `repeat(${Math.max(quarterCols.length, 1)}, minmax(0, 1fr))`,
+                                    }}
+                                  >
+                                    {quarterCols.map((qc) => (
+                                      <div
+                                        key={qc.key}
+                                        className="border-r border-zinc-200/60 px-2 py-2.5 text-center font-mono text-[11px] font-semibold text-zinc-600"
+                                      >
+                                        {qc.label}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Fila resumen: Fases Contractuales */}
+                            {inicio && (
+                              <div className="flex border-b border-zinc-200/80 bg-zinc-50/30">
+                                <div className="sticky left-0 z-20 w-64 sm:w-72 shrink-0 border-r border-zinc-200/80 bg-zinc-50/95 px-3.5 py-2 flex items-center justify-between">
+                                  <span className="text-[11px] font-semibold text-zinc-700">
+                                    Fases Contractuales
+                                  </span>
+                                  <span className="font-mono text-[10px] text-zinc-500 tnum">
+                                    {totalObraDias + escDias}d
+                                  </span>
+                                </div>
+                                <div className="relative flex-1 min-w-0 h-8">
+                                  {pInicio !== null && pPiloto !== null && (
+                                    <div
+                                      style={{
+                                        left: `${pInicio}%`,
+                                        width: `${Math.max(pPiloto - pInicio, 1)}%`,
+                                      }}
+                                      title={`Piloto: ${formatDateCl(inicio)} → ${formatDateCl(fechaPiloto)}`}
+                                      className="absolute top-1.5 h-5 rounded-l bg-amber-100 border border-amber-300/80 px-1.5 flex items-center overflow-hidden text-[10px] font-medium text-amber-800 whitespace-nowrap"
+                                    >
+                                      Piloto ({pilotoDias}d)
+                                    </div>
+                                  )}
+                                  {pPiloto !== null && pFinObra !== null && (
+                                    <div
+                                      style={{
+                                        left: `${pPiloto}%`,
+                                        width: `${Math.max(pFinObra - pPiloto, 1)}%`,
+                                      }}
+                                      title={`Ejecución Obra: ${formatDateCl(inicio)} → ${formatDateCl(fechaFinObra)}`}
+                                      className="absolute top-1.5 h-5 bg-zinc-200/80 border border-zinc-300 px-2 flex items-center overflow-hidden text-[10px] font-medium text-zinc-800 whitespace-nowrap"
+                                    >
+                                      Ejecución de Obras ({totalObraDias}d)
+                                    </div>
+                                  )}
+                                  {pFinObra !== null && pFinEsc !== null && (
+                                    <div
+                                      style={{
+                                        left: `${pFinObra}%`,
+                                        width: `${Math.max(pFinEsc - pFinObra, 1)}%`,
+                                      }}
+                                      title={`Escrituración CBR: ${formatDateCl(fechaFinObra)} → ${formatDateCl(fechaFinEsc)}`}
+                                      className="absolute top-1.5 h-5 rounded-r bg-emerald-100 border border-emerald-300/80 px-1.5 flex items-center overflow-hidden text-[10px] font-medium text-emerald-800 whitespace-nowrap"
+                                    >
+                                      CBR ({escDias}d)
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Filas de Actividades PAS */}
+                            {actividadesFiltradas.length === 0 ? (
+                              <div className="p-10 text-center text-xs text-zinc-500">
+                                {actividades.length === 0
+                                  ? 'Pulsa "Generar plantilla 21 meses PAS" o "Agendar actividad" para visualizar la Carta Gantt.'
+                                  : "No hay actividades que coincidan con el filtro seleccionado."}
+                              </div>
+                            ) : (
+                              <div className="divide-y divide-zinc-100">
+                                {actividadesFiltradas.map((a, idx) => {
+                                  const startPct = toPct(a.fecha_inicio);
+                                  const endPct = a.fecha_fin ? toPct(a.fecha_fin) : null;
+                                  const hasSpan = endPct !== null && endPct > startPct + 0.6;
+                                  const widthPct = hasSpan ? Math.max(endPct - startPct, 1.4) : 1.4;
+                                  const isSel = actividadActivaId === a.id;
+                                  const checks = [
+                                    a.verificador_asistencia,
+                                    a.verificador_acta,
+                                    a.verificador_fotos,
+                                  ].filter(Boolean).length;
+
+                                  const barTone =
+                                    a.estado === "realizada"
+                                      ? "bg-emerald-500 border-emerald-600"
+                                      : a.estado === "reprogramada"
+                                        ? "bg-amber-500 border-amber-600"
+                                        : a.estado === "cancelada"
+                                          ? "bg-rose-400 border-rose-500 opacity-70"
+                                          : "bg-zinc-900 border-zinc-900";
+
+                                  return (
+                                    <div
+                                      key={a.id}
+                                      onClick={() =>
+                                        setActividadActivaId((prev) => (prev === a.id ? null : a.id))
+                                      }
+                                      className={`flex cursor-pointer transition-colors ${
+                                        isSel ? "bg-zinc-100/80" : "hover:bg-zinc-50/70"
+                                      }`}
+                                    >
+                                      {/* Columna izquierda fija */}
+                                      <div
+                                        className={`sticky left-0 z-10 w-64 sm:w-72 shrink-0 border-r border-zinc-200/80 px-3.5 py-2 flex items-center justify-between gap-2 ${
+                                          isSel ? "bg-zinc-100" : "bg-white"
+                                        }`}
+                                      >
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          <span className="font-mono text-[10px] text-zinc-400 w-5 shrink-0 tnum">
+                                            {String(a.mes_numero || idx + 1).padStart(2, "0")}
+                                          </span>
+                                          <StatusDot
+                                            color={
+                                              a.estado === "realizada"
+                                                ? "emerald"
+                                                : a.estado === "cancelada"
+                                                  ? "rose"
+                                                  : a.estado === "reprogramada"
+                                                    ? "amber"
+                                                    : "blue"
+                                            }
+                                          />
+                                          <span
+                                            title={a.titulo}
+                                            className="truncate text-xs font-medium text-zinc-900"
+                                          >
+                                            {a.titulo}
+                                          </span>
+                                        </div>
+                                        <span className="shrink-0 font-mono text-[10px] text-zinc-500 tnum">
+                                          {formatDateCl(a.fecha_inicio).slice(0, 6)}
+                                        </span>
+                                      </div>
+
+                                      {/* Pista de tiempo */}
+                                      <div className="relative flex-1 min-w-0 h-9">
+                                        {/* Líneas guía verticales de columnas */}
+                                        <div
+                                          className="absolute inset-0 grid pointer-events-none"
+                                          style={{
+                                            gridTemplateColumns:
+                                              ganttEscala === "mensual"
+                                                ? `repeat(${monthCols.length}, minmax(64px, 1fr))`
+                                                : `repeat(${Math.max(quarterCols.length, 1)}, minmax(0, 1fr))`,
+                                          }}
+                                        >
+                                          {(ganttEscala === "mensual" ? monthCols : quarterCols).map(
+                                            (c) => (
+                                              <div
+                                                key={c.key}
+                                                className="border-r border-zinc-100/80 h-full"
+                                              />
+                                            )
+                                          )}
+                                        </div>
+
+                                        {/* Marcadores verticales de hitos y hoy */}
+                                        {markers.map((m) => (
+                                          <div
+                                            key={m.label}
+                                            style={{ left: `${m.pct}%` }}
+                                            className={`pointer-events-none absolute top-0 bottom-0 border-l border-dashed ${
+                                              m.label === "Hoy" ? "border-blue-400" : "border-zinc-300/70"
+                                            }`}
+                                          />
+                                        ))}
+
+                                        {/* Barra o hito de la actividad */}
+                                        {startPct !== null && (
+                                          <div
+                                            style={{ left: `${startPct}%` }}
+                                            className="absolute top-1.5 flex items-center gap-1.5"
+                                          >
+                                            <div
+                                              style={
+                                                hasSpan
+                                                  ? { width: `${Math.max(widthPct * 4, 24)}px` }
+                                                  : undefined
+                                              }
+                                              title={`${a.titulo} · ${formatDateCl(a.fecha_inicio)} (${a.estado_display})`}
+                                              className={`h-5 rounded-full border transition-transform hover:scale-y-110 flex items-center justify-center px-2 text-[10px] font-medium text-white shadow-2xs ${barTone} ${
+                                                hasSpan ? "min-w-[28px]" : "min-w-[14px]"
+                                              }`}
+                                            >
+                                              {checks > 0 ? `${checks}/3` : ""}
+                                            </div>
+                                            <span className="whitespace-nowrap text-[10px] font-medium text-zinc-600 pointer-events-none">
+                                              {formatDateCl(a.fecha_inicio)}
+                                            </span>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                {/* VISTA CALENDARIO MENSUAL DINÁMICO */}
+                {vistaCrono === "calendario" &&
+                  (() => {
+                    const gridCells = buildCalendarGrid(calMes.year, calMes.month);
+                    const hoyIso = new Date().toISOString().slice(0, 10);
+                    const monthLabel = new Date(calMes.year, calMes.month, 1).toLocaleDateString(
+                      "es-CL",
+                      { month: "long", year: "numeric" }
+                    );
+
+                    // Agrupar actividades por fecha ISO
+                    const actsByDate = new Map();
+                    const activeMonthsMap = new Map();
+                    for (const a of actividades) {
+                      if (!a.fecha_inicio) continue;
+                      const list = actsByDate.get(a.fecha_inicio) || [];
+                      list.push(a);
+                      actsByDate.set(a.fecha_inicio, list);
+                      const ymKey = a.fecha_inicio.slice(0, 7);
+                      activeMonthsMap.set(ymKey, (activeMonthsMap.get(ymKey) || 0) + 1);
+                    }
+                    const activeMonths = Array.from(activeMonthsMap.entries()).sort((a, b) =>
+                      a[0].localeCompare(b[0])
+                    );
+
+                    const milestoneByDate = new Map();
+                    [
+                      { iso: inicio, label: "Inicio de Obra", tone: "bg-blue-50 text-blue-700 border-blue-200" },
+                      { iso: fechaPiloto, label: "Vivienda Piloto", tone: "bg-amber-50 text-amber-800 border-amber-200" },
+                      { iso: fechaFinObra, label: "Término de Obras", tone: "bg-zinc-100 text-zinc-800 border-zinc-300" },
+                      { iso: fechaFinEsc, label: "Escrituración CBR", tone: "bg-emerald-50 text-emerald-800 border-emerald-200" },
+                    ].forEach((m) => {
+                      if (!m.iso) return;
+                      const list = milestoneByDate.get(m.iso) || [];
+                      list.push(m);
+                      milestoneByDate.set(m.iso, list);
+                    });
+
+                    const moveMonth = (delta) => {
+                      setCalMes((prev) => {
+                        const d = new Date(prev.year, prev.month + delta, 1);
+                        return { year: d.getFullYear(), month: d.getMonth() };
+                      });
+                    };
+
+                    const jumpToIso = (isoStr) => {
+                      if (!isoStr) return;
+                      const d = new Date(`${isoStr}T00:00:00`);
+                      if (!Number.isNaN(d.getTime())) {
+                        setCalMes({ year: d.getFullYear(), month: d.getMonth() });
+                      }
+                    };
+
+                    return (
+                      <div className="space-y-3">
+                        <div className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden">
+                          {/* Cabecera del Calendario */}
+                          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 bg-zinc-50/60 px-4 py-2.5">
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => moveMonth(-1)}
+                                className="rounded-md border border-zinc-200 bg-white p-1.5 text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 cursor-pointer"
+                                title="Mes anterior"
+                              >
+                                <ChevronLeft size={14} />
+                              </button>
+                              <div className="min-w-[160px] text-center text-sm font-semibold capitalize text-zinc-900">
+                                {monthLabel}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => moveMonth(1)}
+                                className="rounded-md border border-zinc-200 bg-white p-1.5 text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 cursor-pointer"
+                                title="Mes siguiente"
+                              >
+                                <ChevronRight size={14} />
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => jumpToIso(hoyIso)}
+                                className="rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                              >
+                                Hoy
+                              </button>
+                              {inicio && (
+                                <button
+                                  type="button"
+                                  onClick={() => jumpToIso(inicio)}
+                                  className="rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                                >
+                                  Inicio ({formatDateCl(inicio)})
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Franja de acceso rápido a meses con hitos PAS */}
+                          {activeMonths.length > 0 && (
+                            <div className="flex items-center gap-1.5 overflow-x-auto border-b border-zinc-100 bg-white px-4 py-2">
+                              <span className="shrink-0 text-[10px] font-medium uppercase tracking-wider text-zinc-400 mr-1">
+                                Meses PAS:
+                              </span>
+                              {activeMonths.map(([ym, count]) => {
+                                const [yy, mm] = ym.split("-").map(Number);
+                                const isCurrent = calMes.year === yy && calMes.month === mm - 1;
+                                const shortLbl = new Date(yy, mm - 1, 1)
+                                  .toLocaleDateString("es-CL", { month: "short", year: "2-digit" })
+                                  .replace(".", "");
+                                return (
+                                  <button
+                                    key={ym}
+                                    type="button"
+                                    onClick={() => setCalMes({ year: yy, month: mm - 1 })}
+                                    className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium cursor-pointer transition-colors ${
+                                      isCurrent
+                                        ? "border-zinc-900 bg-zinc-900 text-white"
+                                        : "border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100"
+                                    }`}
+                                  >
+                                    {shortLbl} ({count})
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {/* Días de la semana */}
+                          <div className="grid grid-cols-7 border-b border-zinc-200/80 bg-zinc-50/40">
+                            {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((d) => (
+                              <div
+                                key={d}
+                                className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 border-r last:border-r-0 border-zinc-100"
+                              >
+                                {d}
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Celdas del mes */}
+                          <div className="grid grid-cols-7 divide-x divide-y divide-zinc-100">
+                            {gridCells.map((cell) => {
+                              const dayActs = actsByDate.get(cell.iso) || [];
+                              const dayMilestones = milestoneByDate.get(cell.iso) || [];
+                              const isToday = cell.iso === hoyIso;
+                              return (
+                                <div
+                                  key={cell.iso}
+                                  className={`group min-h-[112px] p-2 transition-colors ${
+                                    cell.inMonth ? "bg-white" : "bg-zinc-50/60 text-zinc-400"
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between mb-1.5">
+                                    <span
+                                      className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono text-[11px] tnum ${
+                                        isToday
+                                          ? "bg-zinc-900 font-semibold text-white"
+                                          : cell.inMonth
+                                            ? "font-medium text-zinc-700"
+                                            : "text-zinc-400"
+                                      }`}
+                                    >
+                                      {cell.day}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setFormAct((f) => ({ ...f, fecha_inicio: cell.iso }));
+                                        setMostrarFormAct(true);
+                                      }}
+                                      title={`Agendar el ${formatDateCl(cell.iso)}`}
+                                      className="opacity-0 group-hover:opacity-100 rounded p-0.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 cursor-pointer transition-opacity"
+                                    >
+                                      <Plus size={12} />
+                                    </button>
+                                  </div>
+
+                                  <div className="space-y-1">
+                                    {dayMilestones.map((m) => (
+                                      <div
+                                        key={m.label}
+                                        className={`truncate rounded border px-1.5 py-0.5 text-[10px] font-semibold ${m.tone}`}
+                                      >
+                                        {m.label}
+                                      </div>
+                                    ))}
+                                    {dayActs.map((a) => {
+                                      const isSel = actividadActivaId === a.id;
+                                      return (
+                                        <button
+                                          key={a.id}
+                                          type="button"
+                                          onClick={() =>
+                                            setActividadActivaId((prev) =>
+                                              prev === a.id ? null : a.id
+                                            )
+                                          }
+                                          title={`${a.titulo} · ${a.estado_display}`}
+                                          className={`w-full text-left flex items-center gap-1.5 rounded border px-1.5 py-0.5 text-[11px] font-medium cursor-pointer transition-colors ${
+                                            isSel
+                                              ? "border-zinc-900 bg-zinc-900 text-white"
+                                              : "border-zinc-200/80 bg-zinc-50/70 text-zinc-800 hover:bg-zinc-100"
+                                          }`}
+                                        >
+                                          <StatusDot
+                                            color={
+                                              a.estado === "realizada"
+                                                ? "emerald"
+                                                : a.estado === "cancelada"
+                                                  ? "rose"
+                                                  : a.estado === "reprogramada"
+                                                    ? "amber"
+                                                    : "blue"
+                                            }
+                                          />
+                                          <span className="truncate">{a.titulo}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                 {/* VISTA PRESENTACIÓN: LÍNEA DE TIEMPO EJECUTIVA */}
                 {vistaCrono === "presentacion" && (
@@ -2283,58 +3135,6 @@ export default function AdminProyectosEjecucion() {
                 {/* VISTA AGENDA EDITABLE */}
                 {vistaCrono === "agenda" && (
                   <div className="space-y-4">
-                    {(mostrarFormAct || actividades.length === 0) && (
-                      <form
-                        onSubmit={async (e) => {
-                          await handleCrearActividad(e);
-                          setMostrarFormAct(false);
-                        }}
-                        className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
-                      >
-                        <input
-                          type="text"
-                          required
-                          placeholder="Nueva actividad o hito PAS"
-                          value={formAct.titulo}
-                          onChange={(e) => setFormAct((f) => ({ ...f, titulo: e.target.value }))}
-                          className="sm:col-span-2 bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                        />
-                        <input
-                          type="date"
-                          required
-                          value={formAct.fecha_inicio}
-                          onChange={(e) => setFormAct((f) => ({ ...f, fecha_inicio: e.target.value }))}
-                          className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                        />
-                        <input
-                          type="time"
-                          value={formAct.hora}
-                          onChange={(e) => setFormAct((f) => ({ ...f, hora: e.target.value }))}
-                          className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                        />
-                        <select
-                          value={formAct.tipo}
-                          onChange={(e) => setFormAct((f) => ({ ...f, tipo: e.target.value }))}
-                          className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                        >
-                          <option value="visita_obra">Visita a obra</option>
-                          <option value="reunion">Reunión / Mesa PAS</option>
-                          <option value="inspeccion">Inspección / F1</option>
-                          <option value="hito">Hito programado</option>
-                          <option value="vencimiento">Vencimiento / Plazo</option>
-                          <option value="otro">Otro</option>
-                        </select>
-                        <button
-                          type="submit"
-                          disabled={guardandoAct}
-                          className="inline-flex items-center justify-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3 py-1.5 cursor-pointer"
-                        >
-                          <Plus size={14} />
-                          Guardar
-                        </button>
-                      </form>
-                    )}
-
                     {actividadesAgrupadas.length === 0 ? (
                       <div className="rounded-lg border border-zinc-200/80 bg-white p-8 text-center text-xs text-zinc-500">
                         Sin actividades agendadas. Pulsa &ldquo;Generar plantilla 21 meses PAS&rdquo; o agenda una fecha arriba.
