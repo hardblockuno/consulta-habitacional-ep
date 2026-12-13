@@ -1,6 +1,7 @@
 import {
   Calendar,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Database,
@@ -10,6 +11,7 @@ import {
   ListChecks,
   Loader2,
   Milestone,
+  MoreHorizontal,
   Pencil,
   Plus,
   Search,
@@ -196,6 +198,8 @@ export default function AdminProyectosEjecucion() {
   const [ganttEscala, setGanttEscala] = useState("mensual"); // "mensual" | "trimestral"
   const [ganttFiltro, setGanttFiltro] = useState("todos"); // "todos" | "programada" | "realizada" | "reprogramada"
   const [actividadActivaId, setActividadActivaId] = useState(null);
+  const [mostrarAccionesCrono, setMostrarAccionesCrono] = useState(false);
+  const [mostrarPlazosDetalle, setMostrarPlazosDetalle] = useState(false);
   const [calMes, setCalMes] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
@@ -2100,7 +2104,7 @@ export default function AdminProyectosEjecucion() {
               <div className="space-y-4">
                 {/* Barra superior de control del Cronograma Maestro */}
                 <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="inline-flex flex-wrap bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/70">
+                  <div className="inline-flex flex-wrap bg-zinc-100/90 p-1 rounded-lg border border-zinc-200/80">
                     {[
                       ["gantt", "Carta Gantt"],
                       ["calendario", "Calendario"],
@@ -2111,10 +2115,10 @@ export default function AdminProyectosEjecucion() {
                         key={id}
                         type="button"
                         onClick={() => setVistaCrono(id)}
-                        className={`rounded-md px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                        className={`rounded-md px-3.5 py-1.5 text-xs transition-all cursor-pointer ${
                           vistaCrono === id
-                            ? "bg-white text-zinc-900 shadow-2xs"
-                            : "text-zinc-600 hover:text-zinc-900"
+                            ? "bg-white text-zinc-900 font-semibold shadow-2xs"
+                            : "text-zinc-600 font-medium hover:text-zinc-900"
                         }`}
                       >
                         {lbl}
@@ -2122,119 +2126,170 @@ export default function AdminProyectosEjecucion() {
                     ))}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    {(vistaCrono === "agenda" || vistaCrono === "calendario" || vistaCrono === "gantt") && (
+                  <div className="flex items-center gap-2 relative">
+                    <button
+                      type="button"
+                      onClick={() => setMostrarFormAct((v) => !v)}
+                      className="inline-flex items-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-xs font-medium rounded-md px-3 py-1.5 shadow-2xs cursor-pointer"
+                    >
+                      <Plus size={13} />
+                      Agendar actividad
+                    </button>
+
+                    <div className="relative">
                       <button
                         type="button"
-                        onClick={() => setMostrarFormAct((v) => !v)}
-                        className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 text-zinc-800 hover:bg-zinc-50 text-xs font-medium rounded-md px-3 py-1.5 shadow-2xs cursor-pointer"
+                        onClick={() => setMostrarAccionesCrono((v) => !v)}
+                        title="Opciones del cronograma"
+                        className="inline-flex items-center gap-1 bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 text-xs font-medium rounded-md px-2.5 py-1.5 shadow-2xs cursor-pointer"
                       >
-                        <Plus size={13} />
-                        Agendar actividad
+                        <MoreHorizontal size={14} />
+                        <span className="hidden sm:inline">Opciones</span>
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleInicializarCronogramaPAS}
-                      disabled={inicializandoPas}
-                      className="inline-flex items-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-xs font-medium rounded-md px-3 py-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
-                    >
-                      {inicializandoPas && <Loader2 size={12} className="animate-spin" />}
-                      Generar plantilla 21 meses PAS
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleExportarCronogramaXlsx}
-                      disabled={exportandoCrono}
-                      className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 text-xs font-medium rounded-md px-3 py-1.5 shadow-2xs cursor-pointer"
-                    >
-                      <Download size={12} />
-                      Exportar (.xlsx)
-                    </button>
+
+                      {mostrarAccionesCrono && (
+                        <>
+                          <div
+                            className="fixed inset-0 z-30"
+                            onClick={() => setMostrarAccionesCrono(false)}
+                          />
+                          <div className="absolute right-0 mt-1.5 w-60 rounded-lg border border-zinc-200 bg-white py-1 shadow-lg z-40">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMostrarAccionesCrono(false);
+                                handleInicializarCronogramaPAS();
+                              }}
+                              disabled={inicializandoPas}
+                              className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 cursor-pointer"
+                            >
+                              {inicializandoPas ? (
+                                <Loader2 size={13} className="animate-spin text-zinc-500" />
+                              ) : (
+                                <Calendar size={13} className="text-zinc-500" />
+                              )}
+                              Generar plantilla 21 meses PAS
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMostrarAccionesCrono(false);
+                                handleExportarCronogramaXlsx();
+                              }}
+                              disabled={exportandoCrono}
+                              className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 cursor-pointer"
+                            >
+                              <Download size={13} className="text-zinc-500" />
+                              Exportar cronograma (.xlsx)
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                {/* Banda de Plazos Contractuales Automáticos */}
+                {/* Franja compacta de Plazos Contractuales Automáticos */}
                 <div className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden">
-                  <div className="grid grid-cols-2 divide-y divide-zinc-100 sm:grid-cols-5 sm:divide-y-0 sm:divide-x">
-                    <div className="px-4 py-3">
-                      <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                        Inicio de Obra
-                      </div>
-                      <div className="mt-1 font-mono text-xs font-semibold text-zinc-900">
-                        {formatDateCl(inicio)}
-                      </div>
+                  <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 px-4 py-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <span className="text-zinc-500">
+                        Inicio{" "}
+                        <strong className="font-mono font-semibold text-zinc-900">
+                          {formatDateCl(inicio)}
+                        </strong>
+                      </span>
+                      <span className="text-zinc-300">·</span>
+                      <span className="text-zinc-500">
+                        Piloto{" "}
+                        <strong className="font-mono font-semibold text-zinc-900">
+                          {formatDateCl(fechaPiloto)}
+                        </strong>
+                      </span>
+                      <span className="text-zinc-300">·</span>
+                      <span className="text-zinc-500">
+                        Término{" "}
+                        <strong className="font-mono font-semibold text-zinc-900">
+                          {formatDateCl(fechaFinObra)}
+                        </strong>
+                      </span>
+                      <span className="text-zinc-300">·</span>
+                      <span className="text-zinc-500">
+                        CBR{" "}
+                        <strong className="font-mono font-semibold text-zinc-900">
+                          {formatDateCl(fechaFinEsc)}
+                        </strong>
+                      </span>
+                      <span className="text-zinc-300">·</span>
+                      <label className="inline-flex items-center gap-1 text-zinc-500">
+                        <span>Prórroga</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={prorrogaInput}
+                          onChange={(e) => setProrrogaInput(e.target.value)}
+                          onBlur={() =>
+                            handleActualizarCabecera({
+                              dias_prorroga: Math.max(0, parseInt(prorrogaInput || "0", 10) || 0),
+                            })
+                          }
+                          className="w-12 rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-center font-mono text-[11px] font-semibold text-zinc-900 focus:outline-none focus:border-zinc-400"
+                        />
+                        <span>d</span>
+                      </label>
                     </div>
-                    <div className="px-4 py-3">
-                      <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                        Vivienda Piloto ({pilotoDias}d)
-                      </div>
-                      <div className="mt-1 font-mono text-xs font-semibold text-zinc-900">
-                        {formatDateCl(fechaPiloto)}
-                      </div>
-                    </div>
-                    <div className="px-4 py-3">
-                      <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                        Prórroga (días)
-                      </div>
-                      <input
-                        type="number"
-                        min="0"
-                        value={prorrogaInput}
-                        onChange={(e) => setProrrogaInput(e.target.value)}
-                        onBlur={() =>
-                          handleActualizarCabecera({
-                            dias_prorroga: Math.max(0, parseInt(prorrogaInput || "0", 10) || 0),
-                          })
-                        }
-                        className="mt-1 w-20 bg-transparent font-mono text-xs font-semibold text-zinc-900 focus:outline-none focus:underline"
-                      />
-                    </div>
-                    <div className="px-4 py-3">
-                      <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                        Término Obra ({totalObraDias}d)
-                      </div>
-                      <div className="mt-1 font-mono text-xs font-semibold text-zinc-900">
-                        {formatDateCl(fechaFinObra)}
-                      </div>
-                    </div>
-                    <div className="px-4 py-3">
-                      <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                        Escrituración (+{escDias}d)
-                      </div>
-                      <div className="mt-1 font-mono text-xs font-semibold text-zinc-900">
-                        {formatDateCl(fechaFinEsc)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="grid gap-3 border-t border-zinc-100 bg-zinc-50/50 px-4 py-2.5 sm:grid-cols-2">
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-[11px] text-zinc-600">
-                        <span>Cumplimiento PAS</span>
-                        <span className="font-mono font-medium text-zinc-900 tnum">
-                          {realizadasCount}/{actividades.length} ({pasPct}%)
-                        </span>
-                      </div>
-                      <progress
-                        max={Math.max(actividades.length, 1)}
-                        value={realizadasCount}
-                        className={`sigep-progress ${
-                          actividades.length > 0 && realizadasCount === actividades.length
-                            ? "sigep-progress-done"
-                            : ""
-                        }`}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-[11px] text-zinc-600">
-                        <span>Tiempo transcurrido de obra</span>
-                        <span className="font-mono font-medium text-zinc-900 tnum">
-                          {diasObraTrans} / {totalObraDias} días ({tiempoPct}%)
-                        </span>
-                      </div>
-                      <progress max={100} value={tiempoPct} className="sigep-progress" />
+
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-[11px] text-zinc-600 tnum">
+                        PAS <strong className="text-zinc-900">{realizadasCount}/{actividades.length}</strong> ({pasPct}%)
+                      </span>
+                      <span className="font-mono text-[11px] text-zinc-600 tnum">
+                        Plazo <strong className="text-zinc-900">{tiempoPct}%</strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setMostrarPlazosDetalle((v) => !v)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 hover:text-zinc-900 cursor-pointer"
+                      >
+                        <span>{mostrarPlazosDetalle ? "Ocultar" : "Detalle"}</span>
+                        <ChevronDown
+                          size={12}
+                          className={`transition-transform ${mostrarPlazosDetalle ? "rotate-180" : ""}`}
+                        />
+                      </button>
                     </div>
                   </div>
+
+                  {mostrarPlazosDetalle && (
+                    <div className="grid gap-3 border-t border-zinc-100 bg-zinc-50/50 px-4 py-2.5 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] text-zinc-600">
+                          <span>Cumplimiento PAS</span>
+                          <span className="font-mono font-medium text-zinc-900 tnum">
+                            {realizadasCount}/{actividades.length} ({pasPct}%)
+                          </span>
+                        </div>
+                        <progress
+                          max={Math.max(actividades.length, 1)}
+                          value={realizadasCount}
+                          className={`sigep-progress ${
+                            actividades.length > 0 && realizadasCount === actividades.length
+                              ? "sigep-progress-done"
+                              : ""
+                          }`}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] text-zinc-600">
+                          <span>Tiempo transcurrido de obra</span>
+                          <span className="font-mono font-medium text-zinc-900 tnum">
+                            {diasObraTrans} / {totalObraDias} días ({tiempoPct}%)
+                          </span>
+                        </div>
+                        <progress max={100} value={tiempoPct} className="sigep-progress" />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* FORMULARIO RÁPIDO COMPARTIDO (GANTT / CALENDARIO / AGENDA) */}
@@ -2462,9 +2517,9 @@ export default function AdminProyectosEjecucion() {
                     return (
                       <div className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden">
                         {/* Barra de herramientas Gantt */}
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 bg-zinc-50/60 px-4 py-2.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <div className="inline-flex rounded-md border border-zinc-200 bg-white p-0.5">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 bg-zinc-50/60 px-4 py-2">
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-100/80 p-0.5">
                               {[
                                 ["mensual", "Mensual"],
                                 ["trimestral", "Trimestral"],
@@ -2475,7 +2530,7 @@ export default function AdminProyectosEjecucion() {
                                   onClick={() => setGanttEscala(esc)}
                                   className={`rounded px-2.5 py-0.5 text-[11px] font-medium cursor-pointer transition-colors ${
                                     ganttEscala === esc
-                                      ? "bg-zinc-900 text-white"
+                                      ? "bg-white text-zinc-900 shadow-2xs"
                                       : "text-zinc-600 hover:text-zinc-900"
                                   }`}
                                 >
@@ -2484,27 +2539,16 @@ export default function AdminProyectosEjecucion() {
                               ))}
                             </div>
 
-                            <div className="inline-flex rounded-md border border-zinc-200 bg-white p-0.5">
-                              {[
-                                ["todos", "Todos"],
-                                ["programada", "Programadas"],
-                                ["realizada", "Realizadas"],
-                                ["reprogramada", "Reprog."],
-                              ].map(([flt, lbl]) => (
-                                <button
-                                  key={flt}
-                                  type="button"
-                                  onClick={() => setGanttFiltro(flt)}
-                                  className={`rounded px-2 py-0.5 text-[11px] font-medium cursor-pointer transition-colors ${
-                                    ganttFiltro === flt
-                                      ? "bg-zinc-900 text-white"
-                                      : "text-zinc-600 hover:text-zinc-900"
-                                  }`}
-                                >
-                                  {lbl}
-                                </button>
-                              ))}
-                            </div>
+                            <select
+                              value={ganttFiltro}
+                              onChange={(e) => setGanttFiltro(e.target.value)}
+                              className="rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 focus:outline-none cursor-pointer"
+                            >
+                              <option value="todos">Estado: Todos</option>
+                              <option value="programada">Estado: Programadas</option>
+                              <option value="realizada">Estado: Realizadas</option>
+                              <option value="reprogramada">Estado: Reprogramadas</option>
+                            </select>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
