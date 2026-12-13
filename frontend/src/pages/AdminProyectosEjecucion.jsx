@@ -115,6 +115,11 @@ export default function AdminProyectosEjecucion() {
   const [busquedaBase, setBusquedaBase] = useState("");
   const [filtroColumna, setFiltroColumna] = useState(null); // { columna, valor }
   const [filtroInteligente, setFiltroInteligente] = useState(null); // { tipo, id, label, extra }
+  const [subTabBase, setSubTabBase] = useState("tabla"); // "tabla" | "radar" | "distribuciones"
+  const [mostrarSubirBase, setMostrarSubirBase] = useState(false);
+  const [mostrarFormPend, setMostrarFormPend] = useState(false);
+  const [mostrarFormHito, setMostrarFormHito] = useState(false);
+  const [mostrarFormDoc, setMostrarFormDoc] = useState(false);
   const busquedaBaseDebounced = useDebounce(busquedaBase, 180);
 
   // Formularios rápidos
@@ -205,6 +210,12 @@ export default function AdminProyectosEjecucion() {
       setBusquedaBase("");
     }
   }, [proyectoActivo?.id, proyectoActivo?.avance_fisico_pct, proyectoActivo?.avance_financiero_pct]);
+
+  useEffect(() => {
+    if (filtroColumna || filtroInteligente) {
+      setSubTabBase("tabla");
+    }
+  }, [filtroColumna, filtroInteligente]);
 
   const cargarProyectos = useCallback(async (selectId = null) => {
     setLoading(true);
@@ -995,25 +1006,63 @@ export default function AdminProyectosEjecucion() {
           {/* PESTAÑA 1: BASE DE DATOS Y MÉTRICAS */}
           {tab === "base_datos" && (
             <div className="space-y-4">
-              <form
-                onSubmit={handleSubirBaseDatos}
-                className="flex flex-col gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:flex-row sm:items-center"
-              >
-                <input
-                  type="file"
-                  accept=".xlsx,.xlsm,.csv,.txt"
-                  onChange={(e) => setArchivoBase(e.target.files?.[0] || null)}
-                  className="block w-full text-[13px] text-zinc-700 file:mr-3 file:rounded-md file:border file:border-zinc-200 file:bg-zinc-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-zinc-800 hover:file:bg-zinc-100 file:cursor-pointer"
-                />
+              {/* Barra superior de sub-vistas y actualización de planilla */}
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="inline-flex flex-wrap bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/70">
+                  {[
+                    { id: "tabla", label: `Nómina (${totalFilasBase})` },
+                    { id: "radar", label: "Radar Social e Higiene" },
+                    { id: "distribuciones", label: "Distribuciones y Bloqueos" },
+                  ].map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setSubTabBase(st.id)}
+                      className={`rounded-md px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                        subTabBase === st.id
+                          ? "bg-white text-zinc-900 shadow-2xs"
+                          : "text-zinc-600 hover:text-zinc-900"
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+
                 <button
-                  type="submit"
-                  disabled={!archivoBase || subiendoBase}
-                  className="inline-flex shrink-0 items-center justify-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3.5 py-1.5 shadow-2xs transition-colors cursor-pointer disabled:opacity-40"
+                  type="button"
+                  onClick={() => setMostrarSubirBase((v) => !v)}
+                  className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 text-zinc-800 hover:bg-zinc-50 text-xs font-medium rounded-md px-3 py-1.5 shadow-2xs transition-colors cursor-pointer"
                 >
-                  {subiendoBase ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-                  Actualizar base
+                  <Upload size={13} />
+                  {totalFilasBase === 0 ? "Subir planilla base" : "Actualizar planilla"}
                 </button>
-              </form>
+              </div>
+
+              {(mostrarSubirBase || totalFilasBase === 0) && (
+                <form
+                  onSubmit={async (e) => {
+                    await handleSubirBaseDatos(e);
+                    setMostrarSubirBase(false);
+                  }}
+                  className="flex flex-col gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:flex-row sm:items-center"
+                >
+                  <input
+                    type="file"
+                    accept=".xlsx,.xlsm,.csv,.txt"
+                    onChange={(e) => setArchivoBase(e.target.files?.[0] || null)}
+                    className="block w-full text-[13px] text-zinc-700 file:mr-3 file:rounded-md file:border file:border-zinc-200 file:bg-zinc-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-zinc-800 hover:file:bg-zinc-100 file:cursor-pointer"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!archivoBase || subiendoBase}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3.5 py-1.5 shadow-2xs transition-colors cursor-pointer disabled:opacity-40"
+                  >
+                    {subiendoBase ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                    Procesar Excel/CSV
+                  </button>
+                </form>
+              )}
 
               {/* Comparativo con carga anterior (Diff) */}
               {datosBase.comparativo_anterior && (
@@ -1188,7 +1237,7 @@ export default function AdminProyectosEjecucion() {
               )}
 
               {/* Radar Social y Higiene de Datos */}
-              {(datosBase.radar_social?.length > 0 || datosBase.higiene_datos?.length > 0) && (
+              {subTabBase === "radar" && (datosBase.radar_social?.length > 0 || datosBase.higiene_datos?.length > 0) && (
                 <div className="grid gap-3 lg:grid-cols-3">
                   {datosBase.radar_social?.length > 0 && (
                     <div className="lg:col-span-2 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs space-y-2">
@@ -1275,7 +1324,7 @@ export default function AdminProyectosEjecucion() {
               )}
 
               {/* Distribuciones interactivas con barras proporcionales */}
-              {datosBase.distribuciones?.length > 0 && (
+              {subTabBase === "distribuciones" && datosBase.distribuciones?.length > 0 && (
                 <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
                   {datosBase.distribuciones.map((d) => (
                     <div
@@ -1333,7 +1382,7 @@ export default function AdminProyectosEjecucion() {
               )}
 
               {/* Observaciones / bloqueos detectados */}
-              {datosBase.alertas_observaciones?.length > 0 && (
+              {subTabBase === "distribuciones" && datosBase.alertas_observaciones?.length > 0 && (
                 <div className="grid gap-3 md:grid-cols-3">
                   {datosBase.alertas_observaciones.map((alerta) => (
                     <div
@@ -1374,7 +1423,7 @@ export default function AdminProyectosEjecucion() {
                 </div>
               )}
 
-              {columnasBase.length > 0 && (
+              {subTabBase === "tabla" && columnasBase.length > 0 && (
                 <div className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden">
                   <div className="flex flex-col gap-2 border-b border-zinc-200/80 p-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
@@ -1464,71 +1513,87 @@ export default function AdminProyectosEjecucion() {
           {/* PESTAÑA 2: PENDIENTES */}
           {tab === "pendientes" && (
             <div className="space-y-4">
-              <form
-                onSubmit={handleCrearPendiente}
-                className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
-              >
-                <input
-                  type="text"
-                  required
-                  placeholder="Tarea o pendiente operativo"
-                  value={formPend.titulo}
-                  onChange={(e) => setFormPend((f) => ({ ...f, titulo: e.target.value }))}
-                  className="sm:col-span-2 bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                />
-                <select
-                  value={formPend.prioridad}
-                  onChange={(e) => setFormPend((f) => ({ ...f, prioridad: e.target.value }))}
-                  className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                >
-                  <option value="critica">Prioridad Crítica</option>
-                  <option value="alta">Prioridad Alta</option>
-                  <option value="media">Prioridad Media</option>
-                  <option value="baja">Prioridad Baja</option>
-                </select>
-                <input
-                  type="date"
-                  value={formPend.fecha_limite}
-                  onChange={(e) => setFormPend((f) => ({ ...f, fecha_limite: e.target.value }))}
-                  className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                />
-                <input
-                  type="text"
-                  placeholder="Responsable"
-                  value={formPend.responsable}
-                  onChange={(e) => setFormPend((f) => ({ ...f, responsable: e.target.value }))}
-                  className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                />
-                <button
-                  type="submit"
-                  disabled={guardandoPend}
-                  className="inline-flex items-center justify-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3 py-1.5 cursor-pointer"
-                >
-                  <Plus size={14} />
-                  Agregar
-                </button>
-              </form>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/70">
+                  {[
+                    ["activos", `Activos (${pendientesActivosCount})`],
+                    ["resueltos", `Resueltos (${pendientes.length - pendientesActivosCount})`],
+                    ["todos", `Todos (${pendientes.length})`],
+                  ].map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setFiltroPendiente(val)}
+                      className={`rounded-md px-3 py-1 text-xs font-medium cursor-pointer ${
+                        filtroPendiente === val
+                          ? "bg-white text-zinc-900 shadow-2xs"
+                          : "text-zinc-600 hover:text-zinc-900"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
 
-              <div className="inline-flex bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/70">
-                {[
-                  ["activos", `Activos (${pendientesActivosCount})`],
-                  ["resueltos", `Resueltos (${pendientes.length - pendientesActivosCount})`],
-                  ["todos", `Todos (${pendientes.length})`],
-                ].map(([val, lbl]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() => setFiltroPendiente(val)}
-                    className={`rounded-md px-3 py-1 text-xs font-medium cursor-pointer ${
-                      filtroPendiente === val
-                        ? "bg-white text-zinc-900 shadow-2xs"
-                        : "text-zinc-600 hover:text-zinc-900"
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  onClick={() => setMostrarFormPend((v) => !v)}
+                  className="inline-flex items-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-xs font-medium rounded-md px-3 py-1.5 shadow-2xs cursor-pointer"
+                >
+                  <Plus size={13} />
+                  Nuevo pendiente
+                </button>
               </div>
+
+              {(mostrarFormPend || pendientes.length === 0) && (
+                <form
+                  onSubmit={async (e) => {
+                    await handleCrearPendiente(e);
+                    setMostrarFormPend(false);
+                  }}
+                  className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
+                >
+                  <input
+                    type="text"
+                    required
+                    placeholder="Tarea o pendiente operativo"
+                    value={formPend.titulo}
+                    onChange={(e) => setFormPend((f) => ({ ...f, titulo: e.target.value }))}
+                    className="sm:col-span-2 bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                  />
+                  <select
+                    value={formPend.prioridad}
+                    onChange={(e) => setFormPend((f) => ({ ...f, prioridad: e.target.value }))}
+                    className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                  >
+                    <option value="critica">Prioridad Crítica</option>
+                    <option value="alta">Prioridad Alta</option>
+                    <option value="media">Prioridad Media</option>
+                    <option value="baja">Prioridad Baja</option>
+                  </select>
+                  <input
+                    type="date"
+                    value={formPend.fecha_limite}
+                    onChange={(e) => setFormPend((f) => ({ ...f, fecha_limite: e.target.value }))}
+                    className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Responsable"
+                    value={formPend.responsable}
+                    onChange={(e) => setFormPend((f) => ({ ...f, responsable: e.target.value }))}
+                    className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={guardandoPend}
+                    className="inline-flex items-center justify-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3 py-1.5 cursor-pointer"
+                  >
+                    <Plus size={14} />
+                    Guardar
+                  </button>
+                </form>
+              )}
 
               <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200/80 bg-white shadow-2xs">
                 {pendientesFiltrados.length === 0 ? (
@@ -1615,51 +1680,70 @@ export default function AdminProyectosEjecucion() {
           {/* PESTAÑA 3: HITOS Y NODOS (LÍNEA DE TIEMPO) */}
           {tab === "hitos" && (
             <div className="space-y-4">
-              <form
-                onSubmit={handleCrearHito}
-                className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
-              >
-                <input
-                  type="text"
-                  required
-                  placeholder="Título del hito o nodo crítico"
-                  value={formHito.titulo}
-                  onChange={(e) => setFormHito((f) => ({ ...f, titulo: e.target.value }))}
-                  className="sm:col-span-2 bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                />
-                <input
-                  type="date"
-                  required
-                  value={formHito.fecha}
-                  onChange={(e) => setFormHito((f) => ({ ...f, fecha: e.target.value }))}
-                  className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                />
-                <select
-                  value={formHito.tipo}
-                  onChange={(e) => setFormHito((f) => ({ ...f, tipo: e.target.value }))}
-                  className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                >
-                  <option value="hito">Hito de obra</option>
-                  <option value="nodo_critico">Nodo crítico</option>
-                  <option value="observacion">Observación técnica</option>
-                  <option value="recepcion">Recepción / Entrega</option>
-                </select>
-                <input
-                  type="text"
-                  placeholder="Detalle breve"
-                  value={formHito.descripcion}
-                  onChange={(e) => setFormHito((f) => ({ ...f, descripcion: e.target.value }))}
-                  className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
-                />
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-zinc-500">
+                  Línea de tiempo ordenada cronológicamente desde el inicio de obra
+                </span>
                 <button
-                  type="submit"
-                  disabled={guardandoHito}
-                  className="inline-flex items-center justify-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3 py-1.5 cursor-pointer"
+                  type="button"
+                  onClick={() => setMostrarFormHito((v) => !v)}
+                  className="inline-flex items-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-xs font-medium rounded-md px-3 py-1.5 shadow-2xs cursor-pointer"
                 >
-                  <Plus size={14} />
-                  Agregar
+                  <Plus size={13} />
+                  Nuevo hito
                 </button>
-              </form>
+              </div>
+
+              {(mostrarFormHito || hitos.length === 0) && (
+                <form
+                  onSubmit={async (e) => {
+                    await handleCrearHito(e);
+                    setMostrarFormHito(false);
+                  }}
+                  className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
+                >
+                  <input
+                    type="text"
+                    required
+                    placeholder="Título del hito o nodo crítico"
+                    value={formHito.titulo}
+                    onChange={(e) => setFormHito((f) => ({ ...f, titulo: e.target.value }))}
+                    className="sm:col-span-2 bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                  />
+                  <input
+                    type="date"
+                    required
+                    value={formHito.fecha}
+                    onChange={(e) => setFormHito((f) => ({ ...f, fecha: e.target.value }))}
+                    className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                  />
+                  <select
+                    value={formHito.tipo}
+                    onChange={(e) => setFormHito((f) => ({ ...f, tipo: e.target.value }))}
+                    className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                  >
+                    <option value="hito">Hito de obra</option>
+                    <option value="nodo_critico">Nodo crítico</option>
+                    <option value="observacion">Observación técnica</option>
+                    <option value="recepcion">Recepción / Entrega</option>
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Detalle breve"
+                    value={formHito.descripcion}
+                    onChange={(e) => setFormHito((f) => ({ ...f, descripcion: e.target.value }))}
+                    className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={guardandoHito}
+                    className="inline-flex items-center justify-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3 py-1.5 cursor-pointer"
+                  >
+                    <Plus size={14} />
+                    Guardar
+                  </button>
+                </form>
+              )}
 
               <div className="rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs">
                 {hitos.length === 0 ? (
@@ -1734,10 +1818,28 @@ export default function AdminProyectosEjecucion() {
           {/* PESTAÑA 4: DOCUMENTACIÓN */}
           {tab === "documentos" && (
             <div className="space-y-4">
-              <form
-                onSubmit={handleSubirDocumento}
-                className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
-              >
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-zinc-500">
+                  Repositorio clasificado por importancia y fecha de documento
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMostrarFormDoc((v) => !v)}
+                  className="inline-flex items-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-xs font-medium rounded-md px-3 py-1.5 shadow-2xs cursor-pointer"
+                >
+                  <Upload size={13} />
+                  Subir documento
+                </button>
+              </div>
+
+              {(mostrarFormDoc || documentos.length === 0) && (
+                <form
+                  onSubmit={async (e) => {
+                    await handleSubirDocumento(e);
+                    setMostrarFormDoc(false);
+                  }}
+                  className="grid gap-2.5 rounded-lg border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:grid-cols-6"
+                >
                 <input
                   type="text"
                   required
@@ -1782,14 +1884,15 @@ export default function AdminProyectosEjecucion() {
                   {subiendoDoc ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
                   Guardar
                 </button>
-                <div className="sm:col-span-6">
-                  <input
-                    type="file"
-                    onChange={(e) => setArchivoDoc(e.target.files?.[0] || null)}
-                    className="block w-full text-xs text-zinc-600 file:mr-3 file:rounded-md file:border file:border-zinc-200 file:bg-zinc-50 file:px-3 file:py-1 file:text-xs file:font-medium"
-                  />
-                </div>
-              </form>
+                  <div className="sm:col-span-6">
+                    <input
+                      type="file"
+                      onChange={(e) => setArchivoDoc(e.target.files?.[0] || null)}
+                      className="block w-full text-xs text-zinc-600 file:mr-3 file:rounded-md file:border file:border-zinc-200 file:bg-zinc-50 file:px-3 file:py-1 file:text-xs file:font-medium"
+                    />
+                  </div>
+                </form>
+              )}
 
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div className="inline-flex flex-wrap bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/70">
