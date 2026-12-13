@@ -10,7 +10,9 @@ import {
   FolderOpen,
   ListChecks,
   Loader2,
+  Maximize2,
   Milestone,
+  Minimize2,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -200,6 +202,7 @@ export default function AdminProyectosEjecucion() {
   const [actividadActivaId, setActividadActivaId] = useState(null);
   const [mostrarAccionesCrono, setMostrarAccionesCrono] = useState(false);
   const [mostrarPlazosDetalle, setMostrarPlazosDetalle] = useState(false);
+  const [cronoExpandido, setCronoExpandido] = useState(false);
   const [calMes, setCalMes] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
@@ -2101,7 +2104,13 @@ export default function AdminProyectosEjecucion() {
                 : 0;
 
             return (
-              <div className="space-y-4">
+              <div
+                className={
+                  cronoExpandido
+                    ? "fixed inset-3 z-50 flex flex-col gap-3 overflow-y-auto rounded-xl border border-zinc-300 bg-zinc-50 p-4 shadow-2xl"
+                    : "space-y-3"
+                }
+              >
                 {/* Barra superior de control del Cronograma Maestro */}
                 <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="inline-flex flex-wrap bg-zinc-100/90 p-1 rounded-lg border border-zinc-200/80">
@@ -2134,6 +2143,18 @@ export default function AdminProyectosEjecucion() {
                     >
                       <Plus size={13} />
                       Agendar actividad
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setCronoExpandido((v) => !v)}
+                      title={cronoExpandido ? "Salir de pantalla completa" : "Expandir a pantalla completa"}
+                      className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 text-xs font-medium rounded-md px-2.5 py-1.5 shadow-2xs cursor-pointer"
+                    >
+                      {cronoExpandido ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                      <span className="hidden sm:inline">
+                        {cronoExpandido ? "Contraer" : "Expandir"}
+                      </span>
                     </button>
 
                     <div className="relative">
@@ -2496,7 +2517,7 @@ export default function AdminProyectosEjecucion() {
 
                     const timelineMinWidth =
                       ganttEscala === "mensual"
-                        ? `${Math.max(monthCols.length * 64, 720)}px`
+                        ? `${Math.max(monthCols.length * 76, 840)}px`
                         : "100%";
 
                     const markers = [
@@ -2568,7 +2589,7 @@ export default function AdminProyectosEjecucion() {
                         </div>
 
                         {/* Cuerpo scrollable de Carta Gantt */}
-                        <div className="w-full overflow-x-auto">
+                        <div className="w-full overflow-x-auto min-h-[380px]">
                           <div style={{ minWidth: ganttEscala === "mensual" ? `calc(272px + ${timelineMinWidth})` : "100%" }}>
                             {/* Cabecera de Años y Meses/Trimestres */}
                             <div className="flex border-b border-zinc-200/80 bg-zinc-50/40">
@@ -2587,7 +2608,7 @@ export default function AdminProyectosEjecucion() {
                                     <div
                                       className="grid border-b border-zinc-200/60"
                                       style={{
-                                        gridTemplateColumns: `repeat(${monthCols.length}, minmax(64px, 1fr))`,
+                                        gridTemplateColumns: `repeat(${monthCols.length}, minmax(76px, 1fr))`,
                                       }}
                                     >
                                       {yearsMeta.map((ym) => (
@@ -2603,7 +2624,7 @@ export default function AdminProyectosEjecucion() {
                                     <div
                                       className="grid"
                                       style={{
-                                        gridTemplateColumns: `repeat(${monthCols.length}, minmax(64px, 1fr))`,
+                                        gridTemplateColumns: `repeat(${monthCols.length}, minmax(76px, 1fr))`,
                                       }}
                                     >
                                       {monthCols.map((col) => (
@@ -2762,14 +2783,14 @@ export default function AdminProyectosEjecucion() {
                                       </div>
 
                                       {/* Pista de tiempo */}
-                                      <div className="relative flex-1 min-w-0 h-9">
+                                      <div className="relative flex-1 min-w-0 h-11">
                                         {/* Líneas guía verticales de columnas */}
                                         <div
                                           className="absolute inset-0 grid pointer-events-none"
                                           style={{
                                             gridTemplateColumns:
                                               ganttEscala === "mensual"
-                                                ? `repeat(${monthCols.length}, minmax(64px, 1fr))`
+                                                ? `repeat(${monthCols.length}, minmax(76px, 1fr))`
                                                 : `repeat(${Math.max(quarterCols.length, 1)}, minmax(0, 1fr))`,
                                           }}
                                         >
@@ -2798,7 +2819,7 @@ export default function AdminProyectosEjecucion() {
                                         {startPct !== null && (
                                           <div
                                             style={{ left: `${startPct}%` }}
-                                            className="absolute top-1.5 flex items-center gap-1.5"
+                                            className="absolute top-2.5 flex items-center gap-1.5"
                                           >
                                             <div
                                               style={
@@ -2981,7 +3002,7 @@ export default function AdminProyectosEjecucion() {
                               return (
                                 <div
                                   key={cell.iso}
-                                  className={`group min-h-[112px] p-2 transition-colors ${
+                                  className={`group min-h-[126px] p-2.5 transition-colors ${
                                     cell.inMonth ? "bg-white" : "bg-zinc-50/60 text-zinc-400"
                                   }`}
                                 >

@@ -426,7 +426,11 @@ export default function Layout({ children }) {
           </nav>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
+        <main
+          className={`mx-auto w-full flex-1 px-4 py-4 sm:px-6 sm:py-5 ${
+            sidebarCollapsed ? "max-w-none" : "max-w-[1600px]"
+          }`}
+        >
           <ErrorBoundary>
             {children || <Outlet />}
           </ErrorBoundary>
