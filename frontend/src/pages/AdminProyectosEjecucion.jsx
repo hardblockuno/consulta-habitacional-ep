@@ -1885,55 +1885,117 @@ export default function AdminProyectosEjecucion() {
   const diasTranscurridos = diasDesdeHoy(proyectoActivo?.fecha_inicio_obra);
 
   return (
-    <div className="space-y-5">
-      {/* Encabezado */}
-      <div className="flex flex-col gap-3 border-b border-zinc-200/80 pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="text-[11px] font-medium tracking-wider uppercase text-zinc-500">
-            SIGEP · Administración
+    <div className="space-y-4">
+      {/* Encabezado + Barra de Navegación estilo Stripe/Apple */}
+      <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-1 bg-[#f8fafc]/95 backdrop-blur-xs border-b border-zinc-200/80">
+        <div className="flex flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="text-[11px] font-medium tracking-wider uppercase text-zinc-500">
+              SIGEP · Administración
+            </div>
+            <h1 className="mt-0.5 text-xl font-semibold tracking-tight text-zinc-900">
+              Proyectos en Ejecución
+            </h1>
           </div>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight text-zinc-900">
-            Proyectos en Ejecución
-          </h1>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {proyectos.length > 0 && (
+              <select
+                value={proyectoId}
+                onChange={(e) => setProyectoId(e.target.value)}
+                className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px] font-medium text-zinc-900 shadow-2xs focus:outline-none focus:ring-1 focus:ring-zinc-900"
+              >
+                {proyectos.map((p) => (
+                  <option key={p.id} value={String(p.id)}>
+                    {p.nombre}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setFormProyecto({
+                  nombre: proyectos.some((p) => p.nombre.toLowerCase().includes("hacienda"))
+                    ? ""
+                    : "La Hacienda",
+                  codigo: "",
+                  fecha_inicio_obra: "",
+                  fecha_termino_estimada: "",
+                  avance_fisico_pct: "0",
+                  avance_financiero_pct: "0",
+                  estado: "en_ejecucion",
+                  descripcion: "",
+                });
+                setModalProyecto(true);
+              }}
+              className="inline-flex items-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3.5 py-1.5 shadow-2xs transition-colors cursor-pointer"
+            >
+              <Plus size={14} />
+              Nuevo proyecto
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {proyectos.length > 0 && (
-            <select
-              value={proyectoId}
-              onChange={(e) => setProyectoId(e.target.value)}
-              className="bg-white border border-zinc-200 rounded-md px-3 py-1.5 text-[13px] font-medium text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
-            >
-              {proyectos.map((p) => (
-                <option key={p.id} value={String(p.id)}>
-                  {p.nombre}
-                </option>
-              ))}
-            </select>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setFormProyecto({
-                nombre: proyectos.some((p) => p.nombre.toLowerCase().includes("hacienda"))
-                  ? ""
-                  : "La Hacienda",
-                codigo: "",
-                fecha_inicio_obra: "",
-                fecha_termino_estimada: "",
-                avance_fisico_pct: "0",
-                avance_financiero_pct: "0",
-                estado: "en_ejecucion",
-                descripcion: "",
-              });
-              setModalProyecto(true);
-            }}
-            className="inline-flex items-center gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800 text-[13px] font-medium rounded-md px-3.5 py-1.5 shadow-2xs transition-colors cursor-pointer"
+        {proyectoActivo && (
+          <nav
+            aria-label="Navegación del proyecto"
+            className="flex items-center gap-5 overflow-x-auto scrollbar-none -mb-px"
           >
-            <Plus size={14} />
-            Nuevo proyecto
-          </button>
-        </div>
+            {[
+              { id: "base_datos", label: "Base de Datos y Métricas", icon: Database },
+              {
+                id: "pendientes",
+                label: "Pendientes",
+                count: pendientesActivosCount,
+                icon: ListChecks,
+              },
+              { id: "hitos", label: "Hitos y Nodos", count: hitos.length, icon: Milestone },
+              {
+                id: "documentos",
+                label: "Documentación",
+                count: documentos.length,
+                icon: FolderOpen,
+              },
+              {
+                id: "calendario",
+                label: "Cronograma Maestro",
+                count: actividades.length,
+                icon: Calendar,
+              },
+              { id: "minutas", label: "Minutas", icon: FileText },
+            ].map((t) => {
+              const Icon = t.icon;
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 py-2.5 text-[13px] transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? "border-zinc-900 font-semibold text-zinc-900"
+                      : "border-transparent font-medium text-zinc-500 hover:border-zinc-300 hover:text-zinc-900"
+                  }`}
+                >
+                  <Icon size={14} className={active ? "text-zinc-900" : "text-zinc-400"} />
+                  <span>{t.label}</span>
+                  {typeof t.count === "number" && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] tnum ${
+                        active
+                          ? "bg-zinc-900 text-white"
+                          : "bg-zinc-200/70 text-zinc-600"
+                      }`}
+                    >
+                      {t.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        )}
       </div>
 
       {aviso.texto && (
@@ -2089,34 +2151,6 @@ export default function AdminProyectosEjecucion() {
                 {totalFilasBase} · {pendientesActivosCount} · {hitos.length} · {documentos.length}
               </div>
             </div>
-          </div>
-
-          {/* Control segmentado */}
-          <div className="inline-flex flex-wrap bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/70">
-            {[
-              { id: "base_datos", label: "Base de Datos y Métricas", icon: Database },
-              { id: "pendientes", label: `Pendientes (${pendientesActivosCount})`, icon: ListChecks },
-              { id: "hitos", label: `Hitos y Nodos (${hitos.length})`, icon: Milestone },
-              { id: "documentos", label: `Documentación (${documentos.length})`, icon: FolderOpen },
-              { id: "calendario", label: `Cronograma Maestro (${actividades.length})`, icon: Calendar },
-              { id: "minutas", label: "Minutas", icon: FileText },
-            ].map((t) => {
-              const Icon = t.icon;
-              const active = tab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTab(t.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                    active ? "bg-white text-zinc-900 shadow-2xs" : "text-zinc-600 hover:text-zinc-900"
-                  }`}
-                >
-                  <Icon size={13} />
-                  {t.label}
-                </button>
-              );
-            })}
           </div>
 
           {/* PESTAÑA 1: BASE DE DATOS Y MÉTRICAS */}
