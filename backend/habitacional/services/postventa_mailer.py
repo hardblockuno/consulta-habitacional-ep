@@ -202,7 +202,7 @@ def _enviar_correo_constructora(
     # Construcción de texto plano alternativo
     lineas_texto = [
         "============================================================",
-        f"NOTIFICACIÓN OFICIAL DE POSTVENTA - TICKET {ticket.codigo}",
+        f"{'RESPALDO DE INGRESO POSTVENTA' if es_respaldo_ep else 'NOTIFICACIÓN DE POSTVENTA'} · {ticket.codigo}",
         "============================================================",
         f"Fecha y Hora: {timezone.localtime(ticket.creado_en).strftime('%d/%m/%Y %H:%M')}",
         f"Urgencia: {'PRIORITARIA / URGENTE' if es_urgente else 'Normal'}",
@@ -228,13 +228,12 @@ def _enviar_correo_constructora(
         lineas_texto.append(f"• Recinto: {ticket.recinto or 'General'}")
         lineas_texto.append(f"• Falla reportada: {ticket.descripcion}")
 
-    if comentario_ep or profesional:
+    comentario_limpio = (comentario_ep or "").strip()
+    if comentario_limpio:
         lineas_texto.extend(
             [
                 "",
-                "VISTO BUENO ENTIDAD PATROCINANTE:",
-                f"• Revisado por: {profesional or 'Equipo Técnico EP'}",
-                f"• Observación EP: {comentario_ep or 'Validado para atención de constructora.'}",
+                f"OBSERVACIÓN: {comentario_limpio}",
             ]
         )
 
@@ -243,7 +242,7 @@ def _enviar_correo_constructora(
             "",
             "------------------------------------------------------------",
             "Favor coordinar inspección técnica o reparación con la familia.",
-            "Sistema SIGEP · Entidad Patrocinante / Habitabilidad Rural",
+            "Notificación automática generada por SIGEP · Plan Social",
             "============================================================",
         ]
     )
@@ -290,12 +289,9 @@ def _enviar_correo_constructora(
       <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
         
         <!-- Cabecera -->
-        <div style="background-color: #0f172a; padding: 20px 24px; color: #ffffff;">
-          <div style="font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; margin-bottom: 4px;">
-            SIGEP · Habitabilidad Rural · D.S. N° 10
-          </div>
-          <h1 style="margin: 0; font-size: 18px; font-weight: 700; color: #ffffff; line-height: 1.3;">
-            {"Respaldo de Ingreso Postventa" if es_respaldo_ep else "Notificación Oficial de Postventa"} · {ticket.codigo}
+        <div style="background-color: #f8fafc; border-bottom: 1px solid #e2e8f0; padding: 20px 24px;">
+          <h1 style="margin: 0; font-size: 18px; font-weight: 700; color: #0f172a; line-height: 1.3;">
+            {"Respaldo de Ingreso Postventa" if es_respaldo_ep else "Notificación de Postventa"} · {ticket.codigo}
           </h1>
         </div>
 
@@ -352,11 +348,10 @@ def _enviar_correo_constructora(
             {filas_recintos_html}
           </div>
 
-          <!-- Aviso de Visto Bueno EP (si aplica) -->
-          {f'''<div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 12px 14px; font-size: 12px; color: #166534; margin-bottom: 16px;">
-            <strong>Visto Bueno Entidad Patrocinante ({profesional or "Equipo Técnico"}):</strong><br>
-            {comentario_ep or "Solicitud revisada y validada para atención de constructora."}
-          </div>''' if (comentario_ep or profesional) else ''}
+          <!-- Observación opcional -->
+          {f'''<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; font-size: 12px; color: #334155; margin-bottom: 16px;">
+            <strong>Observación:</strong> {comentario_limpio}
+          </div>''' if comentario_limpio else ''}
 
           <!-- Aviso de Archivos Adjuntos / Contexto -->
           <div style="background-color: #ecfeff; border: 1px solid #cffafe; border-radius: 8px; padding: 12px 14px; font-size: 12px; color: #0e7490; margin-bottom: 24px;">
@@ -365,8 +360,8 @@ def _enviar_correo_constructora(
 
           <!-- Pie -->
           <div style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 11px; color: #94a3b8; text-align: center; line-height: 1.5;">
-            Notificación automática generada por SIGEP · Entidad Patrocinante Habitacional<br>
-            Plataforma oficial de seguimiento y postventa habitacional.
+            Notificación automática generada por SIGEP<br>
+            Plan Social
           </div>
         </div>
       </div>
