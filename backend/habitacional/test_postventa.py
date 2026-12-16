@@ -446,3 +446,32 @@ class TicketPostventaAPITests(TestCase):
         self.assertEqual(resp_list.status_code, status.HTTP_200_OK)
         self.assertEqual(len(resp_list.data), 1)
         self.assertEqual(resp_list.data[0]["email"], "postventa@sur.cl")
+
+    def test_respaldo_automatico_ep_al_ingresar_ticket(self):
+        from django.core import mail
+        from django.test import override_settings
+        from habitacional.services.postventa_mailer import _enviar_comprobante_worker
+
+        ticket = TicketPostventa.objects.create(
+            rut="15.111.222-3",
+            nombre="Beneficiario Respaldo",
+            telefono="+56912345678",
+            email="familia@ejemplo.cl",
+            recinto="Cocina",
+            descripcion="Filtración llave lavaplatos",
+        )
+
+        with override_settings(
+            RESEND_API_KEY="",
+            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+            EP_POSTVENTA_RESPALDO_EMAIL="postventasplansocial@gmail.com",
+        ):
+            _enviar_comprobante_worker(ticket.id)
+
+        ticket.refresh_from_db()
+        self.assertFalse(ticket.despachado_constructora)
+        destinatarios = [dest for msg in mail.outbox for dest in msg.to]
+        self.assertIn("postventasplansocial@gmail.com", destinatarios)
+        self.assertIn("familia@ejemplo.cl", destinatarios)
+        respaldo_msg = next(m for m in mail.outbox if "postventasplansocial@gmail.com" in m.to)
+        self.assertIn("[RESPALDO EP]", respaldo_msg.subject)

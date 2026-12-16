@@ -63,9 +63,10 @@ def _enviar_via_resend_api(
 
 def despachar_comprobante_beneficiario_async(ticket_id):
     """
-    Despacha únicamente el comprobante de recepción al beneficiario (si indicó correo)
-    en un hilo secundario asíncrono. El envío a la constructora queda sujeto
-    al visto bueno del profesional desde la bandeja interna.
+    Despacha en un hilo secundario asíncrono:
+    1) El respaldo inmediato al correo oficial de Postventa de la EP.
+    2) El comprobante de recepción al beneficiario (si indicó correo).
+    El envío oficial a la constructora queda sujeto al visto bueno manual del profesional.
     """
     thread = threading.Thread(
         target=_enviar_comprobante_worker,
@@ -94,12 +95,19 @@ def _enviar_comprobante_worker(ticket_id):
     from habitacional.models import TicketPostventa
 
     try:
-        ticket = TicketPostventa.objects.get(id=ticket_id)
+        ticket = TicketPostventa.objects.prefetch_related("items").get(id=ticket_id)
     except TicketPostventa.DoesNotExist:
         return
     except Exception as e:
         logger.exception(f"[POSTVENTA MAILER] Error recuperando ticket {ticket_id}: {e}")
         return
+
+    try:
+        _enviar_respaldo_ep(ticket)
+    except Exception as e:
+        logger.exception(
+            f"[POSTVENTA MAILER] Error enviando respaldo EP para ticket {ticket.codigo}: {e}"
+        )
 
     if ticket.email and ticket.email.strip():
         try:
@@ -108,6 +116,17 @@ def _enviar_comprobante_worker(ticket_id):
             logger.exception(
                 f"[POSTVENTA MAILER] Error enviando comprobante a beneficiario {ticket.email}: {e}"
             )
+
+
+def _enviar_respaldo_ep(ticket):
+    correo_ep = (getattr(settings, "EP_POSTVENTA_RESPALDO_EMAIL", "") or "").strip()
+    if not correo_ep:
+        return None
+    return _enviar_correo_constructora(
+        ticket,
+        destinatario=correo_ep,
+        es_respaldo_ep=True,
+    )
 
 
 def _enviar_notificaciones_worker(ticket_id):
@@ -153,7 +172,9 @@ def _enviar_notificaciones_worker(ticket_id):
             )
 
 
-def _enviar_correo_constructora(ticket, destinatario=None, comentario_ep="", profesional=""):
+def _enviar_correo_constructora(
+    ticket, destinatario=None, comentario_ep="", profesional="", es_respaldo_ep=False
+):
     destinatario = (
         (destinatario or "").strip()
         or getattr(settings, "CONSTRUCTORA_EMAIL_DEFAULT", "lucas.villar997@gmail.com")
@@ -163,7 +184,11 @@ def _enviar_correo_constructora(ticket, destinatario=None, comentario_ep="", pro
 
     es_urgente = ticket.urgencia == "urgente"
     prefijo_urgencia = "[URGENTE] " if es_urgente else ""
-    asunto = f"{prefijo_urgencia}Postventa {ticket.codigo} · {ticket.nombre} · {ticket.recinto or 'Vivienda'}"
+    prefijo_respaldo = "[RESPALDO EP] " if es_respaldo_ep else ""
+    asunto = (
+        f"{prefijo_respaldo}{prefijo_urgencia}Postventa {ticket.codigo} · "
+        f"{ticket.nombre} · {ticket.recinto or 'Vivienda'}"
+    )
 
     # Limpieza de teléfono para enlace directo WhatsApp
     tel_limpio = "".join(c for c in (ticket.telefono or "") if c.isdigit())
@@ -270,7 +295,7 @@ def _enviar_correo_constructora(ticket, destinatario=None, comentario_ep="", pro
             SIGEP · Habitabilidad Rural · D.S. N° 10
           </div>
           <h1 style="margin: 0; font-size: 18px; font-weight: 700; color: #ffffff; line-height: 1.3;">
-            Notificación Oficial de Postventa · {ticket.codigo}
+            {"Respaldo de Ingreso Postventa" if es_respaldo_ep else "Notificación Oficial de Postventa"} · {ticket.codigo}
           </h1>
         </div>
 
@@ -333,9 +358,9 @@ def _enviar_correo_constructora(ticket, destinatario=None, comentario_ep="", pro
             {comentario_ep or "Solicitud revisada y validada para atención de constructora."}
           </div>''' if (comentario_ep or profesional) else ''}
 
-          <!-- Aviso de Archivos Adjuntos -->
+          <!-- Aviso de Archivos Adjuntos / Contexto -->
           <div style="background-color: #ecfeff; border: 1px solid #cffafe; border-radius: 8px; padding: 12px 14px; font-size: 12px; color: #0e7490; margin-bottom: 24px;">
-            <strong>Nota para la Constructora:</strong> Las fotografías del daño registradas por la familia se encuentran adjuntas directamente a este correo para coordinar los materiales e inspección técnica en terreno.
+            {f'<strong>Respaldo Entidad Patrocinante:</strong> Este requerimiento ingresó a SIGEP y queda pendiente de revisión, visto bueno y despacho manual a constructora.' if es_respaldo_ep else '<strong>Nota para la Constructora:</strong> Las fotografías del daño registradas por la familia se encuentran adjuntas directamente a este correo para coordinar los materiales e inspección técnica en terreno.'}
           </div>
 
           <!-- Pie -->

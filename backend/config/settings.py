@@ -253,4 +253,9 @@ CONSTRUCTORA_EMAIL_DEFAULT = os.getenv(
     "CONSTRUCTORA_EMAIL_DEFAULT", "lucas.villar997@gmail.com"
 )
 
+# Correo oficial de respaldo de la Entidad Patrocinante (recibe copia inmediata de cada ticket ingresado)
+EP_POSTVENTA_RESPALDO_EMAIL = os.getenv(
+    "EP_POSTVENTA_RESPALDO_EMAIL", "postventasplansocial@gmail.com"
+).strip()
+
 
