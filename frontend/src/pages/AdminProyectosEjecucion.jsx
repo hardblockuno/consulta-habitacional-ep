@@ -177,20 +177,37 @@ function fitCanvasText(ctx, text, maxWidth) {
   return `${str.slice(0, end)}…`;
 }
 
-function exportarGanttOficioPng({
-  proyecto,
-  actividades,
-  inicio,
-  fechaPiloto,
-  fechaFinObra,
-  fechaFinEsc,
-  pilotoDias,
-  totalObraDias,
-  escDias,
-  realizadasCount,
-  pasPct,
-}) {
-  // Formato Oficio Horizontal (330 x 216 mm -> 3300 x 2160 px)
+function descargarBlob(blob, filename) {
+  if (!blob) return;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function escapeHtmlDoc(val) {
+  return String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function createOficioCanvas(tituloFormato, opts) {
+  const {
+    proyecto,
+    actividades,
+    inicio,
+    fechaPiloto,
+    fechaFinObra,
+    fechaFinEsc,
+    realizadasCount,
+    pasPct,
+  } = opts;
   const W = 3300;
   const H = 2160;
   const PAD = 72;
@@ -198,30 +215,31 @@ function exportarGanttOficioPng({
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  if (!ctx) return null;
 
   const fontSans = 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   const fontMono = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+  const hoyIso = new Date().toISOString().slice(0, 10);
 
-  // Fondo blanco limpio para impresión
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, W, H);
 
-  // Cabecera superior
   ctx.fillStyle = "#71717a";
   ctx.font = `600 20px ${fontSans}`;
   ctx.fillText("PLAN SOCIAL · ENTIDAD PATROCINANTE · CRONOGRAMA MAESTRO", PAD, PAD + 18);
 
   ctx.fillStyle = "#09090b";
   ctx.font = `700 44px ${fontSans}`;
-  ctx.fillText(`Carta Gantt · ${proyecto?.nombre || "Proyecto"}`, PAD, PAD + 70);
+  ctx.fillText(`${tituloFormato} · ${proyecto?.nombre || "Proyecto"}`, PAD, PAD + 70);
 
-  // Resumen contractual a la derecha
   ctx.textAlign = "right";
   ctx.fillStyle = "#3f3f46";
   ctx.font = `500 22px ${fontMono}`;
-  const resumen = `Inicio: ${formatDateCl(inicio)}   Piloto: ${formatDateCl(fechaPiloto)}   Término: ${formatDateCl(fechaFinObra)}   CBR: ${formatDateCl(fechaFinEsc)}`;
-  ctx.fillText(resumen, W - PAD, PAD + 36);
+  ctx.fillText(
+    `Inicio: ${formatDateCl(inicio)}   Piloto: ${formatDateCl(fechaPiloto)}   Término: ${formatDateCl(fechaFinObra)}   CBR: ${formatDateCl(fechaFinEsc)}`,
+    W - PAD,
+    PAD + 36
+  );
 
   ctx.fillStyle = "#18181b";
   ctx.font = `700 24px ${fontMono}`;
@@ -232,245 +250,7 @@ function exportarGanttOficioPng({
   );
   ctx.textAlign = "left";
 
-  // Línea divisoria cabecera
-  const tableTop = PAD + 102;
-  const leftW = 720;
-  const timelineX = PAD + leftW;
-  const timelineW = W - PAD - timelineX;
-  const footerH = 64;
-  const headerH = 88;
-  const phaseRowH = inicio ? 50 : 0;
-  const bodyTop = tableTop + headerH + phaseRowH;
-  const bodyBottom = H - PAD - footerH;
-  const availH = Math.max(bodyBottom - bodyTop, 120);
-  const rowCount = Math.max(actividades.length, 1);
-  const rowH = Math.min(62, Math.max(28, Math.floor(availH / rowCount)));
-
-  // Marco exterior de la tabla Gantt
-  ctx.strokeStyle = "#d4d4d8";
-  ctx.lineWidth = 2;
-  drawRoundedRect(ctx, PAD, tableTop, W - PAD * 2, headerH + phaseRowH + rowCount * rowH, 12);
-  ctx.stroke();
-
-  // Rango temporal completo
-  const hoyIso = new Date().toISOString().slice(0, 10);
-  const fechasValidas = actividades.flatMap((a) => [a.fecha_inicio, a.fecha_fin]).filter(Boolean);
-  const todasFechas = [inicio, fechaFinEsc, ...fechasValidas].filter(Boolean).sort();
-  const minIso = todasFechas[0] || hoyIso;
-  const maxIso = todasFechas[todasFechas.length - 1] || addDaysIso(minIso, 630);
-  const monthCols = getMonthColumns(minIso, maxIso);
-  const rangeStartMs = monthCols[0]?.startMs ?? new Date(`${minIso}T00:00:00`).getTime();
-  const rangeEndMs =
-    monthCols[monthCols.length - 1]?.endMs ?? new Date(`${maxIso}T23:59:59`).getTime();
-  const totalMs = Math.max(rangeEndMs - rangeStartMs, 1);
-  const toX = (isoStr) => {
-    if (!isoStr) return null;
-    const ms = new Date(`${isoStr}T12:00:00`).getTime();
-    if (Number.isNaN(ms)) return null;
-    const ratio = Math.max(0, Math.min(1, (ms - rangeStartMs) / totalMs));
-    return timelineX + ratio * timelineW;
-  };
-
-  // Fondo cabecera tabla
-  ctx.fillStyle = "#f4f4f5";
-  ctx.fillRect(PAD + 1, tableTop + 1, W - PAD * 2 - 2, headerH);
-
-  // Cabecera columna izquierda
-  ctx.fillStyle = "#52525b";
-  ctx.font = `700 20px ${fontSans}`;
-  ctx.fillText("PAS / ACTIVIDAD", PAD + 22, tableTop + 52);
-  ctx.textAlign = "right";
-  ctx.fillText("FECHA", timelineX - 22, tableTop + 52);
-  ctx.textAlign = "left";
-
-  // Cabecera años y meses
-  const colW = timelineW / Math.max(monthCols.length, 1);
-  const yearsMeta = [];
-  for (const col of monthCols) {
-    const last = yearsMeta[yearsMeta.length - 1];
-    if (last && last.year === col.year) last.count += 1;
-    else yearsMeta.push({ year: col.year, count: 1 });
-  }
-
-  let accCols = 0;
-  ctx.strokeStyle = "#e4e4e7";
-  ctx.lineWidth = 1.5;
-  for (const ym of yearsMeta) {
-    const xStart = timelineX + accCols * colW;
-    const wSpan = ym.count * colW;
-    ctx.fillStyle = "#27272a";
-    ctx.font = `700 20px ${fontMono}`;
-    ctx.fillText(String(ym.year), xStart + 12, tableTop + 30);
-    ctx.beginPath();
-    ctx.moveTo(xStart, tableTop);
-    ctx.lineTo(xStart, tableTop + headerH);
-    ctx.stroke();
-    accCols += ym.count;
-  }
-
-  // Línea horizontal entre años y meses
-  ctx.beginPath();
-  ctx.moveTo(timelineX, tableTop + 44);
-  ctx.lineTo(W - PAD, tableTop + 44);
-  ctx.stroke();
-
-  monthCols.forEach((col, i) => {
-    const cx = timelineX + i * colW;
-    ctx.strokeStyle = "#e4e4e7";
-    ctx.beginPath();
-    ctx.moveTo(cx, tableTop + 44);
-    ctx.lineTo(cx, bodyTop + rowCount * rowH);
-    ctx.stroke();
-
-    ctx.fillStyle = "#52525b";
-    ctx.font = `600 18px ${fontSans}`;
-    ctx.textAlign = "center";
-    ctx.fillText(col.label.toUpperCase(), cx + colW / 2, tableTop + 72);
-    ctx.textAlign = "left";
-  });
-
-  // Divisor vertical principal
-  ctx.strokeStyle = "#d4d4d8";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(timelineX, tableTop);
-  ctx.lineTo(timelineX, tableTop + headerH + phaseRowH + rowCount * rowH);
-  ctx.stroke();
-
-  // Fila de Fases Contractuales
-  if (inicio) {
-    const py = tableTop + headerH;
-    ctx.fillStyle = "#fafafa";
-    ctx.fillRect(PAD + 1, py, W - PAD * 2 - 2, phaseRowH);
-    ctx.fillStyle = "#27272a";
-    ctx.font = `700 20px ${fontSans}`;
-    ctx.fillText("Fases Contractuales", PAD + 22, py + 32);
-
-    const xIni = toX(inicio);
-    const xPil = toX(fechaPiloto);
-    const xFin = toX(fechaFinObra);
-    const xCbr = toX(fechaFinEsc);
-
-    const drawPhase = (x1, x2, bg, border, txtColor, label) => {
-      if (x1 === null || x2 === null || x2 <= x1) return;
-      const w = Math.max(x2 - x1, 8);
-      ctx.fillStyle = bg;
-      ctx.strokeStyle = border;
-      ctx.lineWidth = 1.5;
-      drawRoundedRect(ctx, x1, py + 9, w, phaseRowH - 18, 5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = txtColor;
-      ctx.font = `600 17px ${fontSans}`;
-      if (w > 60) {
-        ctx.fillText(fitCanvasText(ctx, label, w - 16), x1 + 8, py + 31);
-      }
-    };
-
-    drawPhase(xIni, xPil, "#fef3c7", "#f59e0b", "#92400e", `Piloto (${pilotoDias}d)`);
-    drawPhase(xPil, xFin, "#e4e4e7", "#a1a1aa", "#18181b", `Ejecución de Obras (${totalObraDias}d)`);
-    drawPhase(xFin, xCbr, "#d1fae5", "#10b981", "#065f46", `CBR (${escDias}d)`);
-
-    ctx.strokeStyle = "#d4d4d8";
-    ctx.beginPath();
-    ctx.moveTo(PAD, py + phaseRowH);
-    ctx.lineTo(W - PAD, py + phaseRowH);
-    ctx.stroke();
-  }
-
-  // Marcadores verticales de hitos + Hoy
-  [
-    { iso: inicio, color: "#71717a" },
-    { iso: fechaPiloto, color: "#f59e0b" },
-    { iso: fechaFinObra, color: "#52525b" },
-    { iso: fechaFinEsc, color: "#10b981" },
-    { iso: hoyIso, color: "#2563eb" },
-  ].forEach((m) => {
-    const mx = toX(m.iso);
-    if (mx === null) return;
-    ctx.save();
-    ctx.setLineDash([6, 6]);
-    ctx.strokeStyle = m.color;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(mx, bodyTop);
-    ctx.lineTo(mx, bodyTop + rowCount * rowH);
-    ctx.stroke();
-    ctx.restore();
-  });
-
-  // Filas de actividades
-  const fontSizeRow = rowH >= 46 ? 20 : 17;
-  actividades.forEach((a, idx) => {
-    const ry = bodyTop + idx * rowH;
-    if (idx % 2 === 1) {
-      ctx.fillStyle = "#fafafa";
-      ctx.fillRect(PAD + 1, ry, leftW - 2, rowH);
-    }
-
-    ctx.strokeStyle = "#f4f4f5";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(PAD, ry + rowH);
-    ctx.lineTo(W - PAD, ry + rowH);
-    ctx.stroke();
-
-    const tone =
-      a.estado === "realizada"
-        ? "#10b981"
-        : a.estado === "reprogramada"
-          ? "#f59e0b"
-          : a.estado === "cancelada"
-            ? "#f43f5e"
-            : "#18181b";
-
-    // Número PAS
-    ctx.fillStyle = "#71717a";
-    ctx.font = `600 ${fontSizeRow - 2}px ${fontMono}`;
-    ctx.fillText(String(a.mes_numero || idx + 1).padStart(2, "0"), PAD + 20, ry + rowH * 0.62);
-
-    // Punto de estado
-    ctx.fillStyle = tone === "#18181b" ? "#2563eb" : tone;
-    ctx.beginPath();
-    ctx.arc(PAD + 72, ry + rowH * 0.54, 6, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Título
-    ctx.fillStyle = "#09090b";
-    ctx.font = `600 ${fontSizeRow}px ${fontSans}`;
-    ctx.fillText(fitCanvasText(ctx, a.titulo, leftW - 245), PAD + 94, ry + rowH * 0.62);
-
-    // Fecha
-    ctx.fillStyle = "#52525b";
-    ctx.font = `500 ${fontSizeRow - 2}px ${fontMono}`;
-    ctx.textAlign = "right";
-    ctx.fillText(formatDateCl(a.fecha_inicio), timelineX - 20, ry + rowH * 0.62);
-    ctx.textAlign = "left";
-
-    // Barra Gantt
-    const xStart = toX(a.fecha_inicio);
-    const xEnd = a.fecha_fin ? toX(a.fecha_fin) : null;
-    if (xStart !== null) {
-      const barH = Math.max(Math.min(rowH - 14, 28), 16);
-      const barY = ry + (rowH - barH) / 2;
-      const barW = xEnd !== null && xEnd > xStart + 10 ? Math.max(xEnd - xStart, 22) : 22;
-      ctx.fillStyle = tone;
-      drawRoundedRect(ctx, xStart, barY, barW, barH, barH / 2);
-      ctx.fill();
-
-      const checks = [a.verificador_asistencia, a.verificador_acta, a.verificador_fotos].filter(
-        Boolean
-      ).length;
-      const barLabel = checks > 0 ? `${formatDateCl(a.fecha_inicio)} (${checks}/3)` : formatDateCl(a.fecha_inicio);
-      ctx.fillStyle = "#52525b";
-      ctx.font = `500 ${Math.max(fontSizeRow - 4, 14)}px ${fontMono}`;
-      if (xStart + barW + 180 < W - PAD) {
-        ctx.fillText(barLabel, xStart + barW + 10, ry + rowH * 0.6);
-      }
-    }
-  });
-
-  // Pie de página Oficio
+  // Pie estándar
   const fy = H - PAD + 6;
   const legendItems = [
     { label: "Realizada", color: "#10b981" },
@@ -504,19 +284,898 @@ function exportarGanttOficioPng({
     W - PAD,
     fy
   );
+  ctx.textAlign = "left";
 
+  return {
+    canvas,
+    ctx,
+    W,
+    H,
+    PAD,
+    contentTop: PAD + 102,
+    contentBottom: H - PAD - 56,
+    fontSans,
+    fontMono,
+    hoyIso,
+  };
+}
+
+function renderGanttCanvas(opts) {
+  const base = createOficioCanvas("Carta Gantt", opts);
+  if (!base) return null;
+  const { canvas, ctx, W, PAD, contentTop, contentBottom, fontSans, fontMono, hoyIso } = base;
+  const {
+    actividades,
+    inicio,
+    fechaPiloto,
+    fechaFinObra,
+    fechaFinEsc,
+    pilotoDias,
+    totalObraDias,
+    escDias,
+  } = opts;
+
+  const tableTop = contentTop;
+  const leftW = 720;
+  const timelineX = PAD + leftW;
+  const timelineW = W - PAD - timelineX;
+  const headerH = 88;
+  const phaseRowH = inicio ? 50 : 0;
+  const bodyTop = tableTop + headerH + phaseRowH;
+  const availH = Math.max(contentBottom - bodyTop, 120);
+  const rowCount = Math.max(actividades.length, 1);
+  const rowH = Math.min(62, Math.max(28, Math.floor(availH / rowCount)));
+
+  ctx.strokeStyle = "#d4d4d8";
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, PAD, tableTop, W - PAD * 2, headerH + phaseRowH + rowCount * rowH, 12);
+  ctx.stroke();
+
+  const fechasValidas = actividades.flatMap((a) => [a.fecha_inicio, a.fecha_fin]).filter(Boolean);
+  const todasFechas = [inicio, fechaFinEsc, ...fechasValidas].filter(Boolean).sort();
+  const minIso = todasFechas[0] || hoyIso;
+  const maxIso = todasFechas[todasFechas.length - 1] || addDaysIso(minIso, 630);
+  const monthCols = getMonthColumns(minIso, maxIso);
+  const rangeStartMs = monthCols[0]?.startMs ?? new Date(`${minIso}T00:00:00`).getTime();
+  const rangeEndMs =
+    monthCols[monthCols.length - 1]?.endMs ?? new Date(`${maxIso}T23:59:59`).getTime();
+  const totalMs = Math.max(rangeEndMs - rangeStartMs, 1);
+  const toX = (isoStr) => {
+    if (!isoStr) return null;
+    const ms = new Date(`${isoStr}T12:00:00`).getTime();
+    if (Number.isNaN(ms)) return null;
+    return timelineX + Math.max(0, Math.min(1, (ms - rangeStartMs) / totalMs)) * timelineW;
+  };
+
+  ctx.fillStyle = "#f4f4f5";
+  ctx.fillRect(PAD + 1, tableTop + 1, W - PAD * 2 - 2, headerH);
+  ctx.fillStyle = "#52525b";
+  ctx.font = `700 20px ${fontSans}`;
+  ctx.fillText("PAS / ACTIVIDAD", PAD + 22, tableTop + 52);
+  ctx.textAlign = "right";
+  ctx.fillText("FECHA", timelineX - 22, tableTop + 52);
+  ctx.textAlign = "left";
+
+  const colW = timelineW / Math.max(monthCols.length, 1);
+  const yearsMeta = [];
+  for (const col of monthCols) {
+    const last = yearsMeta[yearsMeta.length - 1];
+    if (last && last.year === col.year) last.count += 1;
+    else yearsMeta.push({ year: col.year, count: 1 });
+  }
+
+  let accCols = 0;
+  ctx.strokeStyle = "#e4e4e7";
+  ctx.lineWidth = 1.5;
+  for (const ym of yearsMeta) {
+    const xStart = timelineX + accCols * colW;
+    ctx.fillStyle = "#27272a";
+    ctx.font = `700 20px ${fontMono}`;
+    ctx.fillText(String(ym.year), xStart + 12, tableTop + 30);
+    ctx.beginPath();
+    ctx.moveTo(xStart, tableTop);
+    ctx.lineTo(xStart, tableTop + headerH);
+    ctx.stroke();
+    accCols += ym.count;
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(timelineX, tableTop + 44);
+  ctx.lineTo(W - PAD, tableTop + 44);
+  ctx.stroke();
+
+  monthCols.forEach((col, i) => {
+    const cx = timelineX + i * colW;
+    ctx.strokeStyle = "#e4e4e7";
+    ctx.beginPath();
+    ctx.moveTo(cx, tableTop + 44);
+    ctx.lineTo(cx, bodyTop + rowCount * rowH);
+    ctx.stroke();
+
+    ctx.fillStyle = "#52525b";
+    ctx.font = `600 18px ${fontSans}`;
+    ctx.textAlign = "center";
+    ctx.fillText(col.label.toUpperCase(), cx + colW / 2, tableTop + 72);
+    ctx.textAlign = "left";
+  });
+
+  ctx.strokeStyle = "#d4d4d8";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(timelineX, tableTop);
+  ctx.lineTo(timelineX, tableTop + headerH + phaseRowH + rowCount * rowH);
+  ctx.stroke();
+
+  if (inicio) {
+    const py = tableTop + headerH;
+    ctx.fillStyle = "#fafafa";
+    ctx.fillRect(PAD + 1, py, W - PAD * 2 - 2, phaseRowH);
+    ctx.fillStyle = "#27272a";
+    ctx.font = `700 20px ${fontSans}`;
+    ctx.fillText("Fases Contractuales", PAD + 22, py + 32);
+
+    const drawPhase = (x1, x2, bg, border, txtColor, label) => {
+      if (x1 === null || x2 === null || x2 <= x1) return;
+      const w = Math.max(x2 - x1, 8);
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1.5;
+      drawRoundedRect(ctx, x1, py + 9, w, phaseRowH - 18, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = txtColor;
+      ctx.font = `600 17px ${fontSans}`;
+      if (w > 60) ctx.fillText(fitCanvasText(ctx, label, w - 16), x1 + 8, py + 31);
+    };
+
+    drawPhase(toX(inicio), toX(fechaPiloto), "#fef3c7", "#f59e0b", "#92400e", `Piloto (${pilotoDias}d)`);
+    drawPhase(toX(fechaPiloto), toX(fechaFinObra), "#e4e4e7", "#a1a1aa", "#18181b", `Ejecución de Obras (${totalObraDias}d)`);
+    drawPhase(toX(fechaFinObra), toX(fechaFinEsc), "#d1fae5", "#10b981", "#065f46", `CBR (${escDias}d)`);
+
+    ctx.strokeStyle = "#d4d4d8";
+    ctx.beginPath();
+    ctx.moveTo(PAD, py + phaseRowH);
+    ctx.lineTo(W - PAD, py + phaseRowH);
+    ctx.stroke();
+  }
+
+  [
+    { iso: inicio, color: "#71717a" },
+    { iso: fechaPiloto, color: "#f59e0b" },
+    { iso: fechaFinObra, color: "#52525b" },
+    { iso: fechaFinEsc, color: "#10b981" },
+    { iso: hoyIso, color: "#2563eb" },
+  ].forEach((m) => {
+    const mx = toX(m.iso);
+    if (mx === null) return;
+    ctx.save();
+    ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = m.color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(mx, bodyTop);
+    ctx.lineTo(mx, bodyTop + rowCount * rowH);
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  const fontSizeRow = rowH >= 46 ? 20 : 17;
+  actividades.forEach((a, idx) => {
+    const ry = bodyTop + idx * rowH;
+    if (idx % 2 === 1) {
+      ctx.fillStyle = "#fafafa";
+      ctx.fillRect(PAD + 1, ry, leftW - 2, rowH);
+    }
+    ctx.strokeStyle = "#f4f4f5";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(PAD, ry + rowH);
+    ctx.lineTo(W - PAD, ry + rowH);
+    ctx.stroke();
+
+    const tone =
+      a.estado === "realizada"
+        ? "#10b981"
+        : a.estado === "reprogramada"
+          ? "#f59e0b"
+          : a.estado === "cancelada"
+            ? "#f43f5e"
+            : "#18181b";
+
+    ctx.fillStyle = "#71717a";
+    ctx.font = `600 ${fontSizeRow - 2}px ${fontMono}`;
+    ctx.fillText(String(a.mes_numero || idx + 1).padStart(2, "0"), PAD + 20, ry + rowH * 0.62);
+
+    ctx.fillStyle = tone === "#18181b" ? "#2563eb" : tone;
+    ctx.beginPath();
+    ctx.arc(PAD + 72, ry + rowH * 0.54, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#09090b";
+    ctx.font = `600 ${fontSizeRow}px ${fontSans}`;
+    ctx.fillText(fitCanvasText(ctx, a.titulo, leftW - 245), PAD + 94, ry + rowH * 0.62);
+
+    ctx.fillStyle = "#52525b";
+    ctx.font = `500 ${fontSizeRow - 2}px ${fontMono}`;
+    ctx.textAlign = "right";
+    ctx.fillText(formatDateCl(a.fecha_inicio), timelineX - 20, ry + rowH * 0.62);
+    ctx.textAlign = "left";
+
+    const xStart = toX(a.fecha_inicio);
+    const xEnd = a.fecha_fin ? toX(a.fecha_fin) : null;
+    if (xStart !== null) {
+      const barH = Math.max(Math.min(rowH - 14, 28), 16);
+      const barY = ry + (rowH - barH) / 2;
+      const barW = xEnd !== null && xEnd > xStart + 10 ? Math.max(xEnd - xStart, 22) : 22;
+      ctx.fillStyle = tone;
+      drawRoundedRect(ctx, xStart, barY, barW, barH, barH / 2);
+      ctx.fill();
+
+      const checks = [a.verificador_asistencia, a.verificador_acta, a.verificador_fotos].filter(Boolean).length;
+      const barLabel = checks > 0 ? `${formatDateCl(a.fecha_inicio)} (${checks}/3)` : formatDateCl(a.fecha_inicio);
+      ctx.fillStyle = "#52525b";
+      ctx.font = `500 ${Math.max(fontSizeRow - 4, 14)}px ${fontMono}`;
+      if (xStart + barW + 180 < W - PAD) {
+        ctx.fillText(barLabel, xStart + barW + 10, ry + rowH * 0.6);
+      }
+    }
+  });
+
+  return canvas;
+}
+
+function renderCalendarioCanvas(opts) {
+  const { calMes, actividades, inicio, fechaPiloto, fechaFinObra, fechaFinEsc } = opts;
+  const mesTitulo = new Date(calMes.year, calMes.month, 1).toLocaleDateString("es-CL", {
+    month: "long",
+    year: "numeric",
+  });
+  const base = createOficioCanvas(`Calendario (${mesTitulo})`, opts);
+  if (!base) return null;
+  const { canvas, ctx, W, PAD, contentTop, contentBottom, fontSans, fontMono, hoyIso } = base;
+
+  const cells = buildCalendarGrid(calMes.year, calMes.month);
+  const rows = Math.ceil(cells.length / 7);
+  const headerH = 54;
+  const gridTop = contentTop + headerH;
+  const colW = (W - PAD * 2) / 7;
+  const cellH = Math.floor((contentBottom - gridTop) / rows);
+
+  ctx.strokeStyle = "#d4d4d8";
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, PAD, contentTop, W - PAD * 2, headerH + rows * cellH, 12);
+  ctx.stroke();
+
+  ctx.fillStyle = "#f4f4f5";
+  ctx.fillRect(PAD + 1, contentTop + 1, W - PAD * 2 - 2, headerH);
+  ["LUNES", "MARTES", "MIÉRCOLES", "JUEVES", "VIERNES", "SÁBADO", "DOMINGO"].forEach((d, i) => {
+    ctx.fillStyle = "#52525b";
+    ctx.font = `700 19px ${fontSans}`;
+    ctx.fillText(d, PAD + i * colW + 16, contentTop + 34);
+  });
+
+  const actsByDate = new Map();
+  for (const a of actividades) {
+    if (!a.fecha_inicio) continue;
+    const list = actsByDate.get(a.fecha_inicio) || [];
+    list.push(a);
+    actsByDate.set(a.fecha_inicio, list);
+  }
+  const milestoneByDate = new Map();
+  [
+    { iso: inicio, label: "Inicio de Obra", bg: "#dbeafe", fg: "#1d4ed8" },
+    { iso: fechaPiloto, label: "Vivienda Piloto", bg: "#fef3c7", fg: "#92400e" },
+    { iso: fechaFinObra, label: "Término de Obras", bg: "#e4e4e7", fg: "#18181b" },
+    { iso: fechaFinEsc, label: "Escrituración CBR", bg: "#d1fae5", fg: "#065f46" },
+  ].forEach((m) => {
+    if (!m.iso) return;
+    const list = milestoneByDate.get(m.iso) || [];
+    list.push(m);
+    milestoneByDate.set(m.iso, list);
+  });
+
+  cells.forEach((cell, idx) => {
+    const r = Math.floor(idx / 7);
+    const c = idx % 7;
+    const x = PAD + c * colW;
+    const y = gridTop + r * cellH;
+    if (!cell.inMonth) {
+      ctx.fillStyle = "#fafafa";
+      ctx.fillRect(x + 1, y + 1, colW - 2, cellH - 2);
+    }
+    ctx.strokeStyle = "#e4e4e7";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, colW, cellH);
+
+    const isToday = cell.iso === hoyIso;
+    if (isToday) {
+      ctx.fillStyle = "#18181b";
+      ctx.beginPath();
+      ctx.arc(x + 28, y + 26, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+    } else {
+      ctx.fillStyle = cell.inMonth ? "#18181b" : "#a1a1aa";
+    }
+    ctx.font = `700 20px ${fontMono}`;
+    ctx.fillText(String(cell.day), x + (isToday ? 20 : 14), y + 33);
+
+    let ey = y + 54;
+    const milestones = milestoneByDate.get(cell.iso) || [];
+    milestones.forEach((m) => {
+      if (ey + 30 > y + cellH - 8) return;
+      ctx.fillStyle = m.bg;
+      drawRoundedRect(ctx, x + 10, ey, colW - 20, 28, 5);
+      ctx.fill();
+      ctx.fillStyle = m.fg;
+      ctx.font = `700 15px ${fontSans}`;
+      ctx.fillText(fitCanvasText(ctx, m.label, colW - 32), x + 16, ey + 19);
+      ey += 34;
+    });
+
+    const dayActs = actsByDate.get(cell.iso) || [];
+    dayActs.forEach((a) => {
+      if (ey + 30 > y + cellH - 8) return;
+      const dot =
+        a.estado === "realizada"
+          ? "#10b981"
+          : a.estado === "reprogramada"
+            ? "#f59e0b"
+            : a.estado === "cancelada"
+              ? "#f43f5e"
+              : "#2563eb";
+      ctx.fillStyle = "#f4f4f5";
+      ctx.strokeStyle = "#d4d4d8";
+      ctx.lineWidth = 1;
+      drawRoundedRect(ctx, x + 10, ey, colW - 20, 28, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = dot;
+      ctx.beginPath();
+      ctx.arc(x + 22, ey + 14, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#18181b";
+      ctx.font = `600 15px ${fontSans}`;
+      ctx.fillText(fitCanvasText(ctx, a.titulo, colW - 44), x + 32, ey + 19);
+      ey += 34;
+    });
+  });
+
+  return canvas;
+}
+
+function renderKanbanCanvas(opts) {
+  const base = createOficioCanvas("Tablero Kanban", opts);
+  if (!base) return null;
+  const { canvas, ctx, W, PAD, contentTop, contentBottom, fontSans, fontMono } = base;
+  const { actividades } = opts;
+
+  const cols = [
+    { id: "programada", label: "Programadas", dot: "#2563eb" },
+    { id: "reprogramada", label: "Reprogramadas", dot: "#f59e0b" },
+    { id: "realizada", label: "Realizadas", dot: "#10b981" },
+    { id: "cancelada", label: "Canceladas", dot: "#f43f5e" },
+  ];
+  const gap = 28;
+  const colW = (W - PAD * 2 - gap * 3) / 4;
+  const colH = contentBottom - contentTop;
+
+  cols.forEach((col, ci) => {
+    const x = PAD + ci * (colW + gap);
+    const items = actividades.filter((a) => a.estado === col.id);
+
+    ctx.fillStyle = "#fafafa";
+    ctx.strokeStyle = "#d4d4d8";
+    ctx.lineWidth = 2;
+    drawRoundedRect(ctx, x, contentTop, colW, colH, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(x + 2, contentTop + 2, colW - 4, 60);
+    ctx.strokeStyle = "#e4e4e7";
+    ctx.beginPath();
+    ctx.moveTo(x, contentTop + 62);
+    ctx.lineTo(x + colW, contentTop + 62);
+    ctx.stroke();
+
+    ctx.fillStyle = col.dot;
+    ctx.beginPath();
+    ctx.arc(x + 26, contentTop + 32, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#09090b";
+    ctx.font = `700 22px ${fontSans}`;
+    ctx.fillText(col.label, x + 44, contentTop + 40);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#52525b";
+    ctx.font = `700 20px ${fontMono}`;
+    ctx.fillText(String(items.length), x + colW - 22, contentTop + 40);
+    ctx.textAlign = "left";
+
+    let cy = contentTop + 80;
+    const maxCards = Math.floor((colH - 96) / 118);
+    items.slice(0, maxCards).forEach((a, idx) => {
+      const cardH = 104;
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#d4d4d8";
+      ctx.lineWidth = 1.5;
+      drawRoundedRect(ctx, x + 14, cy, colW - 28, cardH, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#71717a";
+      ctx.font = `600 16px ${fontMono}`;
+      ctx.fillText(
+        a.mes_numero ? `PAS ${String(a.mes_numero).padStart(2, "0")}` : `#${idx + 1}`,
+        x + 28,
+        cy + 26
+      );
+      ctx.textAlign = "right";
+      ctx.fillText(formatDateCl(a.fecha_inicio), x + colW - 28, cy + 26);
+      ctx.textAlign = "left";
+
+      ctx.fillStyle = "#09090b";
+      ctx.font = `600 19px ${fontSans}`;
+      ctx.fillText(fitCanvasText(ctx, a.titulo, colW - 56), x + 28, cy + 56);
+
+      const checks = [a.verificador_asistencia, a.verificador_acta, a.verificador_fotos].filter(Boolean).length;
+      ctx.fillStyle = checks === 3 ? "#059669" : "#71717a";
+      ctx.font = `600 15px ${fontMono}`;
+      ctx.fillText(`Verificadores: ${checks}/3`, x + 28, cy + 86);
+      cy += cardH + 14;
+    });
+
+    if (items.length > maxCards) {
+      ctx.fillStyle = "#71717a";
+      ctx.font = `600 17px ${fontSans}`;
+      ctx.fillText(`+ ${items.length - maxCards} actividades adicionales`, x + 20, contentBottom - 18);
+    }
+  });
+
+  return canvas;
+}
+
+function renderCurvaSCanvas(opts) {
+  const base = createOficioCanvas("Curva S (Avance Programado vs. Realizado)", opts);
+  if (!base) return null;
+  const { canvas, ctx, W, PAD, contentTop, contentBottom, fontSans, fontMono, hoyIso } = base;
+  const { actividades, inicio, fechaFinObra } = opts;
+
+  const vigentes = actividades.filter((a) => a.estado !== "cancelada");
+  const totalVigentes = vigentes.length;
+  const fechasOrden = vigentes.map((a) => a.fecha_inicio).filter(Boolean).sort();
+  const minIso = inicio || fechasOrden[0] || hoyIso;
+  const maxIso = fechasOrden[fechasOrden.length - 1] || fechaFinObra || hoyIso;
+  const cols = getMonthColumns(minIso, maxIso);
+
+  let progAcum = 0;
+  let realAcum = 0;
+  const serie = cols.map((col) => {
+    const delMes = vigentes.filter((a) => a.fecha_inicio && a.fecha_inicio.slice(0, 7) === col.key);
+    const progMes = delMes.length;
+    const realMes = delMes.filter((a) => a.estado === "realizada").length;
+    progAcum += progMes;
+    realAcum += realMes;
+    return {
+      ...col,
+      progMes,
+      realMes,
+      progAcum,
+      realAcum,
+      progPct: totalVigentes > 0 ? Math.round((progAcum / totalVigentes) * 100) : 0,
+      realPct: totalVigentes > 0 ? Math.round((realAcum / totalVigentes) * 100) : 0,
+      esFuturo: col.key > hoyIso.slice(0, 7),
+    };
+  });
+
+  const esperadasHoy = vigentes.filter((a) => a.fecha_inicio && a.fecha_inicio <= hoyIso).length;
+  const realizadasHoy = vigentes.filter((a) => a.estado === "realizada").length;
+  const desviacion = realizadasHoy - esperadasHoy;
+
+  // 4 KPIs superiores
+  const kpiH = 120;
+  const kpiW = (W - PAD * 2) / 4;
+  ctx.strokeStyle = "#d4d4d8";
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, PAD, contentTop, W - PAD * 2, kpiH, 12);
+  ctx.stroke();
+
+  [
+    { lbl: "PROGRAMADAS TOTALES", val: String(totalVigentes), color: "#09090b" },
+    { lbl: "ESPERADAS A HOY", val: String(esperadasHoy), color: "#09090b" },
+    { lbl: "EJECUTADAS", val: String(realizadasHoy), color: "#059669" },
+    {
+      lbl: "DESVIACIÓN",
+      val: desviacion >= 0 ? `+${desviacion} al día` : `${desviacion} atrasadas`,
+      color: desviacion >= 0 ? "#059669" : "#d97706",
+    },
+  ].forEach((k, i) => {
+    const kx = PAD + i * kpiW;
+    if (i > 0) {
+      ctx.strokeStyle = "#e4e4e7";
+      ctx.beginPath();
+      ctx.moveTo(kx, contentTop);
+      ctx.lineTo(kx, contentTop + kpiH);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#71717a";
+    ctx.font = `700 18px ${fontSans}`;
+    ctx.fillText(k.lbl, kx + 28, contentTop + 42);
+    ctx.fillStyle = k.color;
+    ctx.font = `700 38px ${fontMono}`;
+    ctx.fillText(k.val, kx + 28, contentTop + 92);
+  });
+
+  // Caja del gráfico
+  const boxTop = contentTop + kpiH + 28;
+  const boxH = contentBottom - boxTop;
+  ctx.strokeStyle = "#d4d4d8";
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, PAD, boxTop, W - PAD * 2, boxH, 12);
+  ctx.stroke();
+
+  const plotL = PAD + 110;
+  const plotR = W - PAD - 60;
+  const plotT = boxTop + 70;
+  const plotB = boxTop + boxH - 80;
+  const plotW = plotR - plotL;
+  const plotH = plotB - plotT;
+
+  const xAt = (i) => (serie.length <= 1 ? plotL + plotW / 2 : plotL + (i / (serie.length - 1)) * plotW);
+  const yAt = (pct) => plotT + plotH - (Math.max(0, Math.min(100, pct)) / 100) * plotH;
+
+  [0, 25, 50, 75, 100].forEach((tick) => {
+    const y = yAt(tick);
+    ctx.strokeStyle = "#e4e4e7";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(plotL, y);
+    ctx.lineTo(plotR, y);
+    ctx.stroke();
+    ctx.fillStyle = "#52525b";
+    ctx.font = `600 20px ${fontMono}`;
+    ctx.textAlign = "right";
+    ctx.fillText(`${tick}%`, plotL - 18, y + 7);
+    ctx.textAlign = "left";
+  });
+
+  if (serie.length > 0) {
+    // Línea programada
+    ctx.save();
+    ctx.setLineDash([12, 10]);
+    ctx.strokeStyle = "#71717a";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    serie.forEach((p, i) => {
+      if (i === 0) ctx.moveTo(xAt(i), yAt(p.progPct));
+      else ctx.lineTo(xAt(i), yAt(p.progPct));
+    });
+    ctx.stroke();
+    ctx.restore();
+
+    // Línea realizada
+    const realSerie = serie.filter((p) => !p.esFuturo || p.realMes > 0);
+    if (realSerie.length > 0) {
+      ctx.strokeStyle = "#059669";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      realSerie.forEach((p, i) => {
+        const idx = serie.findIndex((s) => s.key === p.key);
+        if (i === 0) ctx.moveTo(xAt(idx), yAt(p.realPct));
+        else ctx.lineTo(xAt(idx), yAt(p.realPct));
+      });
+      ctx.stroke();
+    }
+
+    serie.forEach((p, i) => {
+      const cx = xAt(i);
+      ctx.fillStyle = "#71717a";
+      ctx.beginPath();
+      ctx.arc(cx, yAt(p.progPct), 7, 0, Math.PI * 2);
+      ctx.fill();
+      if (!p.esFuturo || p.realMes > 0) {
+        ctx.fillStyle = "#059669";
+        ctx.beginPath();
+        ctx.arc(cx, yAt(p.realPct), 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (serie.length <= 16 || i % Math.ceil(serie.length / 14) === 0 || i === serie.length - 1) {
+        ctx.fillStyle = "#52525b";
+        ctx.font = `600 18px ${fontMono}`;
+        ctx.textAlign = "center";
+        ctx.fillText(`${p.label.toUpperCase()} ${String(p.year).slice(-2)}`, cx, plotB + 36);
+        ctx.textAlign = "left";
+      }
+    });
+  }
+
+  return canvas;
+}
+
+function renderMatrizCanvas(opts) {
+  const base = createOficioCanvas("Matriz de Cumplimiento PAS", opts);
+  if (!base) return null;
+  const { canvas, ctx, W, PAD, contentTop, contentBottom, fontSans, fontMono } = base;
+  const { actividades } = opts;
+
+  const headerH = 60;
+  const rowCount = Math.max(actividades.length, 1);
+  const rowH = Math.min(62, Math.max(28, Math.floor((contentBottom - contentTop - headerH) / rowCount)));
+
+  ctx.strokeStyle = "#d4d4d8";
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, PAD, contentTop, W - PAD * 2, headerH + rowCount * rowH, 12);
+  ctx.stroke();
+
+  ctx.fillStyle = "#f4f4f5";
+  ctx.fillRect(PAD + 1, contentTop + 1, W - PAD * 2 - 2, headerH);
+
+  const colsX = [PAD + 24, PAD + 140, PAD + 1580, PAD + 1880, PAD + 2240, PAD + 2500, PAD + 2760, PAD + 3000];
+  ctx.fillStyle = "#52525b";
+  ctx.font = `700 19px ${fontSans}`;
+  ["PAS", "ACTIVIDAD / HITO", "FECHA", "ESTADO", "ASIST.", "ACTA", "FOTOS", "CUMPL."].forEach((lbl, i) => {
+    ctx.fillText(lbl, colsX[i], contentTop + 38);
+  });
+
+  const fontSize = rowH >= 46 ? 20 : 17;
+  actividades.forEach((a, idx) => {
+    const ry = contentTop + headerH + idx * rowH;
+    if (idx % 2 === 1) {
+      ctx.fillStyle = "#fafafa";
+      ctx.fillRect(PAD + 1, ry, W - PAD * 2 - 2, rowH);
+    }
+    ctx.strokeStyle = "#e4e4e7";
+    ctx.beginPath();
+    ctx.moveTo(PAD, ry + rowH);
+    ctx.lineTo(W - PAD, ry + rowH);
+    ctx.stroke();
+
+    const ty = ry + rowH * 0.62;
+    ctx.fillStyle = "#71717a";
+    ctx.font = `600 ${fontSize - 1}px ${fontMono}`;
+    ctx.fillText(String(a.mes_numero || idx + 1).padStart(2, "0"), colsX[0], ty);
+
+    ctx.fillStyle = "#09090b";
+    ctx.font = `600 ${fontSize}px ${fontSans}`;
+    ctx.fillText(fitCanvasText(ctx, a.titulo, colsX[2] - colsX[1] - 30), colsX[1], ty);
+
+    ctx.fillStyle = "#52525b";
+    ctx.font = `500 ${fontSize - 1}px ${fontMono}`;
+    ctx.fillText(formatDateCl(a.fecha_inicio), colsX[2], ty);
+
+    ctx.fillStyle = "#18181b";
+    ctx.font = `600 ${fontSize - 1}px ${fontSans}`;
+    ctx.fillText(a.estado_display || a.estado, colsX[3], ty);
+
+    [a.verificador_asistencia, a.verificador_acta, a.verificador_fotos].forEach((ok, vi) => {
+      ctx.fillStyle = ok ? "#059669" : "#a1a1aa";
+      ctx.font = `700 ${fontSize}px ${fontMono}`;
+      ctx.fillText(ok ? "✓" : "—", colsX[4 + vi] + 20, ty);
+    });
+
+    const checks = [a.verificador_asistencia, a.verificador_acta, a.verificador_fotos].filter(Boolean).length;
+    ctx.fillStyle = checks === 3 ? "#059669" : checks > 0 ? "#d97706" : "#71717a";
+    ctx.font = `700 ${fontSize - 1}px ${fontMono}`;
+    ctx.fillText(`${checks}/3`, colsX[7], ty);
+  });
+
+  return canvas;
+}
+
+function renderPresentacionCanvas(opts) {
+  const base = createOficioCanvas("Hoja de Ruta Ejecutiva", opts);
+  if (!base) return null;
+  const { canvas, ctx, W, PAD, contentTop, contentBottom, fontSans, fontMono } = base;
+  const { actividades, inicio, fechaPiloto, fechaFinObra, fechaFinEsc, pilotoDias, totalObraDias, escDias } = opts;
+
+  const cardH = 150;
+  const gap = 24;
+  const cardW = (W - PAD * 2 - gap * 3) / 4;
+  [
+    { etapa: "HITO 1 · INICIO", titulo: "Entrega de Terreno", fecha: formatDateCl(inicio), color: "#2563eb" },
+    { etapa: `HITO 2 · DÍA ${pilotoDias}`, titulo: "Vivienda Piloto", fecha: formatDateCl(fechaPiloto), color: "#f59e0b" },
+    { etapa: `HITO 3 · DÍA ${totalObraDias}`, titulo: "Término de Obras", fecha: formatDateCl(fechaFinObra), color: "#18181b" },
+    { etapa: `HITO 4 · +${escDias}D`, titulo: "Escrituración CBR", fecha: formatDateCl(fechaFinEsc), color: "#10b981" },
+  ].forEach((h, i) => {
+    const hx = PAD + i * (cardW + gap);
+    ctx.fillStyle = "#fafafa";
+    ctx.strokeStyle = "#d4d4d8";
+    ctx.lineWidth = 2;
+    drawRoundedRect(ctx, hx, contentTop, cardW, cardH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = h.color;
+    ctx.beginPath();
+    ctx.arc(hx + 28, contentTop + 34, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#71717a";
+    ctx.font = `700 18px ${fontSans}`;
+    ctx.fillText(h.etapa, hx + 46, contentTop + 41);
+    ctx.fillStyle = "#09090b";
+    ctx.font = `700 26px ${fontSans}`;
+    ctx.fillText(h.titulo, hx + 24, contentTop + 88);
+    ctx.fillStyle = "#3f3f46";
+    ctx.font = `600 22px ${fontMono}`;
+    ctx.fillText(h.fecha, hx + 24, contentTop + 126);
+  });
+
+  const listTop = contentTop + cardH + 28;
+  const headerH = 54;
+  const rowCount = Math.max(actividades.length, 1);
+  const rowH = Math.min(58, Math.max(28, Math.floor((contentBottom - listTop - headerH) / rowCount)));
+
+  ctx.strokeStyle = "#d4d4d8";
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, PAD, listTop, W - PAD * 2, headerH + rowCount * rowH, 12);
+  ctx.stroke();
+
+  ctx.fillStyle = "#f4f4f5";
+  ctx.fillRect(PAD + 1, listTop + 1, W - PAD * 2 - 2, headerH);
+  ctx.fillStyle = "#52525b";
+  ctx.font = `700 19px ${fontSans}`;
+  ctx.fillText(`SECUENCIA CRONOLÓGICA PAS (${actividades.length} HITOS PROGRAMADOS)`, PAD + 24, listTop + 35);
+
+  const fontSize = rowH >= 44 ? 20 : 17;
+  actividades.forEach((a, idx) => {
+    const ry = listTop + headerH + idx * rowH;
+    ctx.strokeStyle = "#f4f4f5";
+    ctx.beginPath();
+    ctx.moveTo(PAD, ry + rowH);
+    ctx.lineTo(W - PAD, ry + rowH);
+    ctx.stroke();
+
+    const ty = ry + rowH * 0.62;
+    ctx.fillStyle = "#71717a";
+    ctx.font = `600 ${fontSize - 1}px ${fontMono}`;
+    ctx.fillText(String(a.mes_numero || idx + 1).padStart(2, "0"), PAD + 24, ty);
+    ctx.fillText(formatDateCl(a.fecha_inicio), PAD + 90, ty);
+
+    ctx.fillStyle = "#09090b";
+    ctx.font = `600 ${fontSize}px ${fontSans}`;
+    ctx.fillText(fitCanvasText(ctx, a.titulo, 1750), PAD + 310, ty);
+
+    ctx.fillStyle = "#52525b";
+    ctx.font = `500 ${fontSize - 1}px ${fontSans}`;
+    ctx.fillText(a.tipo_display || "", PAD + 2120, ty);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#18181b";
+    ctx.font = `600 ${fontSize - 1}px ${fontSans}`;
+    ctx.fillText(a.estado_display || a.estado, W - PAD - 24, ty);
+    ctx.textAlign = "left";
+  });
+
+  return canvas;
+}
+
+function buildCronogramaCanvas(vista, opts) {
+  if (vista === "calendario") return renderCalendarioCanvas(opts);
+  if (vista === "kanban") return renderKanbanCanvas(opts);
+  if (vista === "curva_s") return renderCurvaSCanvas(opts);
+  if (vista === "matriz") return renderMatrizCanvas(opts);
+  if (vista === "presentacion" || vista === "agenda") return renderPresentacionCanvas(opts);
+  return renderGanttCanvas(opts);
+}
+
+const VISTA_NOMBRES_EXPORT = {
+  gantt: "CARTA_GANTT",
+  calendario: "CALENDARIO",
+  kanban: "TABLERO_KANBAN",
+  curva_s: "CURVA_S",
+  matriz: "MATRIZ_PAS",
+  presentacion: "PRESENTACION_EJECUTIVA",
+  agenda: "AGENDA_CRONOLOGICA",
+};
+
+function exportarVistaCronogramaPng(vista, opts) {
+  const canvas = buildCronogramaCanvas(vista, opts);
+  if (!canvas) return;
+  const slug = (opts.proyecto?.nombre || "proyecto").replace(/[^a-zA-Z0-9_-]+/g, "_");
+  const prefijo = VISTA_NOMBRES_EXPORT[vista] || "CRONOGRAMA";
   canvas.toBlob((blob) => {
-    if (!blob) return;
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    const slug = (proyecto?.nombre || "proyecto").replace(/[^a-zA-Z0-9_-]+/g, "_");
-    a.href = url;
-    a.download = `CARTA_GANTT_${slug}_OFICIO.png`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    descargarBlob(blob, `${prefijo}_${slug}_OFICIO.png`);
   }, "image/png");
+}
+
+function exportarVistaCronogramaDoc(vista, opts) {
+  const canvas = buildCronogramaCanvas(vista, opts);
+  if (!canvas) return;
+  const imgDataUrl = canvas.toDataURL("image/png");
+  const {
+    proyecto,
+    actividades,
+    inicio,
+    fechaPiloto,
+    fechaFinObra,
+    fechaFinEsc,
+    realizadasCount,
+    pasPct,
+  } = opts;
+  const slug = (proyecto?.nombre || "proyecto").replace(/[^a-zA-Z0-9_-]+/g, "_");
+  const prefijo = VISTA_NOMBRES_EXPORT[vista] || "CRONOGRAMA";
+  const tituloLegible = prefijo.replace(/_/g, " ");
+
+  const filasHtml = actividades
+    .map((a, idx) => {
+      const checks = [a.verificador_asistencia, a.verificador_acta, a.verificador_fotos].filter(Boolean).length;
+      return `
+        <tr>
+          <td style="text-align:center;font-family:Consolas,monospace;">${String(a.mes_numero || idx + 1).padStart(2, "0")}</td>
+          <td style="font-family:Consolas,monospace;">${escapeHtmlDoc(formatDateCl(a.fecha_inicio))}</td>
+          <td><strong>${escapeHtmlDoc(a.titulo)}</strong></td>
+          <td>${escapeHtmlDoc(a.tipo_display || "")}</td>
+          <td>${escapeHtmlDoc(a.estado_display || a.estado)}</td>
+          <td style="text-align:center;">${a.verificador_asistencia ? "✓" : "—"}</td>
+          <td style="text-align:center;">${a.verificador_acta ? "✓" : "—"}</td>
+          <td style="text-align:center;">${a.verificador_fotos ? "✓" : "—"}</td>
+          <td style="text-align:center;font-family:Consolas,monospace;">${checks}/3</td>
+        </tr>`;
+    })
+    .join("");
+
+  const docHtml = `
+  <html xmlns:o="urn:schemas-microsoft-com:office:office"
+        xmlns:w="urn:schemas-microsoft-com:office:word"
+        xmlns="http://www.w3.org/TR/REC-html40">
+  <head>
+    <meta charset="utf-8" />
+    <title>${escapeHtmlDoc(tituloLegible)} · ${escapeHtmlDoc(proyecto?.nombre || "Proyecto")}</title>
+    <style>
+      @page WordSection1 {
+        size: 330mm 216mm;
+        mso-page-orientation: landscape;
+        margin: 12mm 14mm 12mm 14mm;
+      }
+      div.WordSection1 { page: WordSection1; }
+      body { font-family: Calibri, Arial, sans-serif; color: #09090b; font-size: 10pt; }
+      h1 { font-size: 16pt; margin: 0 0 4pt 0; }
+      .meta { color: #52525b; font-size: 9pt; margin-bottom: 10pt; }
+      table { width: 100%; border-collapse: collapse; margin-top: 12pt; font-size: 9pt; }
+      th, td { border: 1px solid #d4d4d8; padding: 5pt 6pt; text-align: left; }
+      th { background-color: #f4f4f5; font-weight: bold; }
+    </style>
+  </head>
+  <body>
+    <div class="WordSection1">
+      <div class="meta">PLAN SOCIAL · ENTIDAD PATROCINANTE · SIGEP</div>
+      <h1>${escapeHtmlDoc(tituloLegible)} · ${escapeHtmlDoc(proyecto?.nombre || "Proyecto")}</h1>
+      <div class="meta">
+        Inicio: ${escapeHtmlDoc(formatDateCl(inicio))} |
+        Piloto: ${escapeHtmlDoc(formatDateCl(fechaPiloto))} |
+        Término: ${escapeHtmlDoc(formatDateCl(fechaFinObra))} |
+        CBR: ${escapeHtmlDoc(formatDateCl(fechaFinEsc))} |
+        Cumplimiento PAS: ${realizadasCount}/${actividades.length} (${pasPct}%)
+      </div>
+      <p style="margin:0 0 10pt 0;">
+        <img src="${imgDataUrl}" style="width:100%;height:auto;border:1px solid #e4e4e7;" />
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:38pt;text-align:center;">PAS</th>
+            <th style="width:74pt;">Fecha</th>
+            <th>Actividad / Hito</th>
+            <th style="width:90pt;">Tipo</th>
+            <th style="width:78pt;">Estado</th>
+            <th style="width:45pt;text-align:center;">Asist.</th>
+            <th style="width:42pt;text-align:center;">Acta</th>
+            <th style="width:45pt;text-align:center;">Fotos</th>
+            <th style="width:45pt;text-align:center;">Cumpl.</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filasHtml}
+        </tbody>
+      </table>
+    </div>
+  </body>
+  </html>`;
+
+  const blob = new Blob(["\ufeff", docHtml], { type: "application/msword;charset=utf-8" });
+  descargarBlob(blob, `${prefijo}_${slug}_OFICIO.doc`);
 }
 
 export default function AdminProyectosEjecucion() {
@@ -2473,6 +3132,26 @@ export default function AdminProyectosEjecucion() {
                 ? Math.min(100, Math.round((diasObraTrans / totalObraDias) * 100))
                 : 0;
 
+            const cronoExportOpts = {
+              proyecto: proyectoActivo,
+              actividades:
+                vistaCrono === "gantt"
+                  ? actividades.filter((a) =>
+                      ganttFiltro === "todos" ? true : a.estado === ganttFiltro
+                    )
+                  : actividades,
+              inicio,
+              fechaPiloto,
+              fechaFinObra,
+              fechaFinEsc,
+              pilotoDias,
+              totalObraDias,
+              escDias,
+              realizadasCount,
+              pasPct,
+              calMes,
+            };
+
             return (
               <div
                 className={
@@ -2508,7 +3187,7 @@ export default function AdminProyectosEjecucion() {
                     ))}
                   </div>
 
-                  <div className="flex items-center gap-2 relative">
+                  <div className="flex flex-wrap items-center gap-2 relative">
                     <button
                       type="button"
                       onClick={() => setMostrarFormAct((v) => !v)}
@@ -2517,6 +3196,27 @@ export default function AdminProyectosEjecucion() {
                       <Plus size={13} />
                       Agendar actividad
                     </button>
+
+                    <div className="inline-flex rounded-md border border-zinc-200 bg-white shadow-2xs divide-x divide-zinc-200">
+                      <button
+                        type="button"
+                        onClick={() => exportarVistaCronogramaPng(vistaCrono, cronoExportOpts)}
+                        title="Exportar vista actual en PNG alta resolución (Oficio 330 × 216 mm)"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 rounded-l-md cursor-pointer"
+                      >
+                        <Download size={12} />
+                        PNG
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => exportarVistaCronogramaDoc(vistaCrono, cronoExportOpts)}
+                        title="Exportar vista actual en Word (.doc) formato Oficio horizontal"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 rounded-r-md cursor-pointer"
+                      >
+                        <FileText size={12} />
+                        .doc
+                      </button>
+                    </div>
 
                     <button
                       type="button"
@@ -2575,31 +3275,6 @@ export default function AdminProyectosEjecucion() {
                             >
                               <Download size={13} className="text-zinc-500" />
                               Exportar cronograma (.xlsx)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMostrarAccionesCrono(false);
-                                exportarGanttOficioPng({
-                                  proyecto: proyectoActivo,
-                                  actividades: actividades.filter((a) =>
-                                    ganttFiltro === "todos" ? true : a.estado === ganttFiltro
-                                  ),
-                                  inicio,
-                                  fechaPiloto,
-                                  fechaFinObra,
-                                  fechaFinEsc,
-                                  pilotoDias,
-                                  totalObraDias,
-                                  escDias,
-                                  realizadasCount,
-                                  pasPct,
-                                });
-                              }}
-                              className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer"
-                            >
-                              <Download size={13} className="text-zinc-500" />
-                              Exportar Carta Gantt PNG (Oficio)
                             </button>
                           </div>
                         </>
@@ -2983,29 +3658,6 @@ export default function AdminProyectosEjecucion() {
                             <span className="inline-flex items-center gap-1.5">
                               <span className="inline-block h-2.5 w-0.5 bg-blue-500" /> Hoy
                             </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                exportarGanttOficioPng({
-                                  proyecto: proyectoActivo,
-                                  actividades: actividadesFiltradas,
-                                  inicio,
-                                  fechaPiloto,
-                                  fechaFinObra,
-                                  fechaFinEsc,
-                                  pilotoDias,
-                                  totalObraDias,
-                                  escDias,
-                                  realizadasCount,
-                                  pasPct,
-                                })
-                              }
-                              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 shadow-2xs cursor-pointer"
-                              title="Descargar imagen en alta resolución lista para imprimir en hoja Oficio horizontal (330 × 216 mm)"
-                            >
-                              <Download size={12} />
-                              PNG Oficio
-                            </button>
                           </div>
                         </div>
 
