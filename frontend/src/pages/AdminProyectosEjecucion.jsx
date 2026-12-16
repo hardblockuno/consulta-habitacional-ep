@@ -570,6 +570,9 @@ export default function AdminProyectosEjecucion() {
   const [mostrarAccionesCrono, setMostrarAccionesCrono] = useState(false);
   const [mostrarPlazosDetalle, setMostrarPlazosDetalle] = useState(false);
   const [cronoExpandido, setCronoExpandido] = useState(false);
+  const [dragActId, setDragActId] = useState(null);
+  const [dragOverEstado, setDragOverEstado] = useState(null);
+  const [matrizFiltro, setMatrizFiltro] = useState("todas"); // "todas" | "incompletas" | "completas"
   const [calMes, setCalMes] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
@@ -2480,10 +2483,13 @@ export default function AdminProyectosEjecucion() {
               >
                 {/* Barra superior de control del Cronograma Maestro */}
                 <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="inline-flex flex-wrap bg-zinc-100/90 p-1 rounded-lg border border-zinc-200/80">
+                  <div className="inline-flex max-w-full overflow-x-auto bg-zinc-100/90 p-1 rounded-lg border border-zinc-200/80">
                     {[
                       ["gantt", "Carta Gantt"],
                       ["calendario", "Calendario"],
+                      ["kanban", "Kanban"],
+                      ["curva_s", "Curva S"],
+                      ["matriz", "Matriz PAS"],
                       ["presentacion", "Presentación"],
                       ["agenda", `Agenda (${actividades.length})`],
                     ].map(([id, lbl]) => (
@@ -2491,7 +2497,7 @@ export default function AdminProyectosEjecucion() {
                         key={id}
                         type="button"
                         onClick={() => setVistaCrono(id)}
-                        className={`rounded-md px-3.5 py-1.5 text-xs transition-all cursor-pointer ${
+                        className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs transition-all cursor-pointer ${
                           vistaCrono === id
                             ? "bg-white text-zinc-900 font-semibold shadow-2xs"
                             : "text-zinc-600 font-medium hover:text-zinc-900"
@@ -3494,6 +3500,563 @@ export default function AdminProyectosEjecucion() {
                             })}
                           </div>
                         </div>
+                      </div>
+                    );
+                  })()}
+
+                {/* VISTA TABLERO KANBAN */}
+                {vistaCrono === "kanban" && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {[
+                      { id: "programada", label: "Programadas", dot: "blue" },
+                      { id: "reprogramada", label: "Reprogramadas", dot: "amber" },
+                      { id: "realizada", label: "Realizadas", dot: "emerald" },
+                      { id: "cancelada", label: "Canceladas", dot: "rose" },
+                    ].map((col) => {
+                      const colItems = actividades.filter((a) => a.estado === col.id);
+                      const isOver = dragOverEstado === col.id;
+                      return (
+                        <div
+                          key={col.id}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (dragOverEstado !== col.id) setDragOverEstado(col.id);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverEstado === col.id) setDragOverEstado(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            setDragOverEstado(null);
+                            if (dragActId) {
+                              const act = actividades.find((x) => x.id === dragActId);
+                              if (act && act.estado !== col.id) {
+                                handleActualizarActividadCampos(act.id, { estado: col.id });
+                              }
+                            }
+                            setDragActId(null);
+                          }}
+                          className={`flex flex-col rounded-lg border bg-zinc-50/70 transition-colors min-h-[340px] ${
+                            isOver ? "border-zinc-900 bg-zinc-100/80" : "border-zinc-200/80"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between border-b border-zinc-200/70 bg-white px-3.5 py-2.5 rounded-t-lg">
+                            <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900">
+                              <StatusDot color={col.dot} />
+                              <span>{col.label}</span>
+                            </div>
+                            <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-600 tnum">
+                              {colItems.length}
+                            </span>
+                          </div>
+
+                          <div className="flex-1 space-y-2 p-2.5">
+                            {colItems.length === 0 ? (
+                              <div className="rounded-md border border-dashed border-zinc-200 px-3 py-6 text-center text-[11px] text-zinc-400">
+                                Arrastra una actividad aquí
+                              </div>
+                            ) : (
+                              colItems.map((a, idx) => (
+                                <div
+                                  key={a.id}
+                                  draggable
+                                  onDragStart={() => setDragActId(a.id)}
+                                  onDragEnd={() => {
+                                    setDragActId(null);
+                                    setDragOverEstado(null);
+                                  }}
+                                  className="group rounded-md border border-zinc-200/90 bg-white p-2.5 shadow-2xs hover:border-zinc-300 cursor-grab active:cursor-grabbing space-y-2"
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-500">
+                                    <span className="font-mono font-semibold text-zinc-600 tnum">
+                                      {a.mes_numero
+                                        ? `PAS ${String(a.mes_numero).padStart(2, "0")}`
+                                        : `#${idx + 1}`}
+                                    </span>
+                                    <span className="font-mono tnum">
+                                      {formatDateCl(a.fecha_inicio)}
+                                    </span>
+                                  </div>
+
+                                  <div className="text-[13px] font-medium text-zinc-900 leading-snug">
+                                    {a.titulo}
+                                  </div>
+
+                                  <div className="flex items-center justify-between gap-1 pt-1 border-t border-zinc-100">
+                                    <div className="flex items-center gap-1">
+                                      {[
+                                        ["verificador_asistencia", "Asist."],
+                                        ["verificador_acta", "Acta"],
+                                        ["verificador_fotos", "Fotos"],
+                                      ].map(([campo, lbl]) => {
+                                        const ok = Boolean(a[campo]);
+                                        return (
+                                          <button
+                                            key={campo}
+                                            type="button"
+                                            onClick={() =>
+                                              handleActualizarActividadCampos(a.id, {
+                                                [campo]: !ok,
+                                              })
+                                            }
+                                            className={`rounded border px-1.5 py-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
+                                              ok
+                                                ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                                                : "border-zinc-200 bg-white text-zinc-500 hover:bg-zinc-50"
+                                            }`}
+                                          >
+                                            {ok ? `✓ ${lbl}` : lbl}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                    <select
+                                      value={a.estado}
+                                      onChange={(e) =>
+                                        handleActualizarActividadCampos(a.id, {
+                                          estado: e.target.value,
+                                        })
+                                      }
+                                      className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] text-zinc-700 cursor-pointer focus:outline-none"
+                                    >
+                                      <option value="programada">Prog.</option>
+                                      <option value="reprogramada">Reprog.</option>
+                                      <option value="realizada">Realiz.</option>
+                                      <option value="cancelada">Cancel.</option>
+                                    </select>
+                                  </div>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* VISTA CURVA S (PROGRAMADO VS REALIZADO) */}
+                {vistaCrono === "curva_s" &&
+                  (() => {
+                    const hoyIso = new Date().toISOString().slice(0, 10);
+                    const vigentes = actividades.filter((a) => a.estado !== "cancelada");
+                    const totalVigentes = vigentes.length;
+                    const fechasOrden = vigentes
+                      .map((a) => a.fecha_inicio)
+                      .filter(Boolean)
+                      .sort();
+                    const minIso = inicio || fechasOrden[0] || hoyIso;
+                    const maxIso =
+                      fechasOrden[fechasOrden.length - 1] || fechaFinObra || hoyIso;
+                    const cols = getMonthColumns(minIso, maxIso);
+
+                    let progAcum = 0;
+                    let realAcum = 0;
+                    const serie = cols.map((col) => {
+                      const ym = col.key;
+                      const delMes = vigentes.filter(
+                        (a) => a.fecha_inicio && a.fecha_inicio.slice(0, 7) === ym
+                      );
+                      const progMes = delMes.length;
+                      const realMes = delMes.filter((a) => a.estado === "realizada").length;
+                      progAcum += progMes;
+                      realAcum += realMes;
+                      const progPct =
+                        totalVigentes > 0 ? Math.round((progAcum / totalVigentes) * 100) : 0;
+                      const realPct =
+                        totalVigentes > 0 ? Math.round((realAcum / totalVigentes) * 100) : 0;
+                      return {
+                        ...col,
+                        progMes,
+                        realMes,
+                        progAcum,
+                        realAcum,
+                        progPct,
+                        realPct,
+                        esFuturo: ym > hoyIso.slice(0, 7),
+                      };
+                    });
+
+                    const esperadasHoy = vigentes.filter(
+                      (a) => a.fecha_inicio && a.fecha_inicio <= hoyIso
+                    ).length;
+                    const realizadasHoy = vigentes.filter((a) => a.estado === "realizada").length;
+                    const desviacion = realizadasHoy - esperadasHoy;
+
+                    // Geometría SVG
+                    const svgW = 920;
+                    const svgH = 300;
+                    const padL = 46;
+                    const padR = 24;
+                    const padT = 20;
+                    const padB = 34;
+                    const plotW = svgW - padL - padR;
+                    const plotH = svgH - padT - padB;
+                    const xAt = (i) =>
+                      serie.length <= 1
+                        ? padL + plotW / 2
+                        : padL + (i / (serie.length - 1)) * plotW;
+                    const yAt = (pct) => padT + plotH - (Math.max(0, Math.min(100, pct)) / 100) * plotH;
+
+                    const pathProg = serie
+                      .map((p, i) => `${i === 0 ? "M" : "L"} ${xAt(i).toFixed(1)} ${yAt(p.progPct).toFixed(1)}`)
+                      .join(" ");
+                    const serieRealVisible = serie.filter((p) => !p.esFuturo || p.realMes > 0);
+                    const pathReal = serieRealVisible
+                      .map((p, i) => {
+                        const idxReal = serie.findIndex((s) => s.key === p.key);
+                        return `${i === 0 ? "M" : "L"} ${xAt(idxReal).toFixed(1)} ${yAt(p.realPct).toFixed(1)}`;
+                      })
+                      .join(" ");
+                    const hoyYmIdx = serie.findIndex((s) => s.key === hoyIso.slice(0, 7));
+
+                    return (
+                      <div className="space-y-3">
+                        {/* KPIs Curva S */}
+                        <div className="grid grid-cols-2 divide-y divide-zinc-100 rounded-lg border border-zinc-200/80 bg-white shadow-2xs sm:grid-cols-4 sm:divide-y-0 sm:divide-x">
+                          <div className="px-4 py-2.5">
+                            <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                              Programadas Totales
+                            </div>
+                            <div className="mt-0.5 font-mono text-base font-semibold text-zinc-900 tnum">
+                              {totalVigentes}
+                            </div>
+                          </div>
+                          <div className="px-4 py-2.5">
+                            <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                              Esperadas a Hoy
+                            </div>
+                            <div className="mt-0.5 font-mono text-base font-semibold text-zinc-900 tnum">
+                              {esperadasHoy}
+                            </div>
+                          </div>
+                          <div className="px-4 py-2.5">
+                            <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                              Ejecutadas
+                            </div>
+                            <div className="mt-0.5 font-mono text-base font-semibold text-emerald-700 tnum">
+                              {realizadasHoy}
+                            </div>
+                          </div>
+                          <div className="px-4 py-2.5">
+                            <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                              Desviación
+                            </div>
+                            <div
+                              className={`mt-0.5 font-mono text-base font-semibold tnum ${
+                                desviacion >= 0 ? "text-emerald-700" : "text-amber-600"
+                              }`}
+                            >
+                              {desviacion >= 0 ? `+${desviacion} al día` : `${desviacion} atrasadas`}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Gráfico SVG Curva S */}
+                        <div className="rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs">
+                          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                            <div className="text-xs font-semibold text-zinc-900">
+                              Curva S de Avance Acumulado (%)
+                            </div>
+                            <div className="flex items-center gap-4 text-[11px] text-zinc-600">
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className="inline-block w-4 border-t-2 border-dashed border-zinc-500" />
+                                Programado
+                              </span>
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className="inline-block w-4 border-t-2 border-emerald-600" />
+                                Realizado
+                              </span>
+                            </div>
+                          </div>
+
+                          {serie.length === 0 ? (
+                            <div className="py-12 text-center text-xs text-zinc-500">
+                              Sin actividades para graficar la Curva S.
+                            </div>
+                          ) : (
+                            <div className="w-full overflow-x-auto">
+                              <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full min-w-[640px] h-auto">
+                                {[0, 25, 50, 75, 100].map((tick) => {
+                                  const y = yAt(tick);
+                                  return (
+                                    <g key={tick}>
+                                      <line
+                                        x1={padL}
+                                        y1={y}
+                                        x2={svgW - padR}
+                                        y2={y}
+                                        stroke="#f4f4f5"
+                                        strokeWidth="1"
+                                      />
+                                      <text
+                                        x={padL - 8}
+                                        y={y + 4}
+                                        textAnchor="end"
+                                        className="fill-zinc-400 text-[10px] font-mono"
+                                      >
+                                        {tick}%
+                                      </text>
+                                    </g>
+                                  );
+                                })}
+
+                                {hoyYmIdx >= 0 && (
+                                  <line
+                                    x1={xAt(hoyYmIdx)}
+                                    y1={padT}
+                                    x2={xAt(hoyYmIdx)}
+                                    y2={svgH - padB}
+                                    stroke="#3b82f6"
+                                    strokeWidth="1.2"
+                                    strokeDasharray="4 4"
+                                  />
+                                )}
+
+                                <path
+                                  d={pathProg}
+                                  fill="none"
+                                  stroke="#71717a"
+                                  strokeWidth="2"
+                                  strokeDasharray="5 4"
+                                />
+                                {pathReal && (
+                                  <path
+                                    d={pathReal}
+                                    fill="none"
+                                    stroke="#059669"
+                                    strokeWidth="2.5"
+                                  />
+                                )}
+
+                                {serie.map((p, i) => {
+                                  const cx = xAt(i);
+                                  const showLabel =
+                                    serie.length <= 14 || i % Math.ceil(serie.length / 12) === 0 || i === serie.length - 1;
+                                  return (
+                                    <g key={p.key}>
+                                      <circle cx={cx} cy={yAt(p.progPct)} r="3" fill="#71717a">
+                                        <title>{`${p.label} ${p.year}: Prog. ${p.progAcum}/${totalVigentes} (${p.progPct}%)`}</title>
+                                      </circle>
+                                      {(!p.esFuturo || p.realMes > 0) && (
+                                        <circle cx={cx} cy={yAt(p.realPct)} r="3.5" fill="#059669">
+                                          <title>{`${p.label} ${p.year}: Real. ${p.realAcum}/${totalVigentes} (${p.realPct}%)`}</title>
+                                        </circle>
+                                      )}
+                                      {showLabel && (
+                                        <text
+                                          x={cx}
+                                          y={svgH - 10}
+                                          textAnchor="middle"
+                                          className="fill-zinc-500 text-[10px] font-mono"
+                                        >
+                                          {`${p.label} ${String(p.year).slice(-2)}`}
+                                        </text>
+                                      )}
+                                    </g>
+                                  );
+                                })}
+                              </svg>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Tabla mensual de respaldo */}
+                        {serie.length > 0 && (
+                          <div className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-x-auto">
+                            <table className="w-full text-left text-xs">
+                              <thead className="border-b border-zinc-200 bg-zinc-50/70 text-[10px] uppercase tracking-wider text-zinc-500">
+                                <tr>
+                                  <th className="px-3.5 py-2">Mes</th>
+                                  <th className="px-3.5 py-2 text-right">Prog. Mes</th>
+                                  <th className="px-3.5 py-2 text-right">Real. Mes</th>
+                                  <th className="px-3.5 py-2 text-right">Prog. Acum.</th>
+                                  <th className="px-3.5 py-2 text-right">Real. Acum.</th>
+                                  <th className="px-3.5 py-2 text-right">Brecha</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-zinc-100 font-mono tnum">
+                                {serie.map((r) => {
+                                  const brecha = r.realAcum - r.progAcum;
+                                  return (
+                                    <tr key={r.key} className="hover:bg-zinc-50/60">
+                                      <td className="px-3.5 py-1.5 font-sans font-medium text-zinc-900 capitalize">
+                                        {r.label} {r.year}
+                                      </td>
+                                      <td className="px-3.5 py-1.5 text-right text-zinc-600">{r.progMes}</td>
+                                      <td className="px-3.5 py-1.5 text-right text-zinc-900">{r.realMes}</td>
+                                      <td className="px-3.5 py-1.5 text-right text-zinc-600">
+                                        {r.progAcum} ({r.progPct}%)
+                                      </td>
+                                      <td className="px-3.5 py-1.5 text-right font-semibold text-emerald-700">
+                                        {r.realAcum} ({r.realPct}%)
+                                      </td>
+                                      <td
+                                        className={`px-3.5 py-1.5 text-right font-medium ${
+                                          brecha >= 0 ? "text-emerald-700" : "text-amber-600"
+                                        }`}
+                                      >
+                                        {brecha >= 0 ? `+${brecha}` : brecha}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                {/* VISTA MATRIZ DE CUMPLIMIENTO PAS (FISCALIZACIÓN SERVIU) */}
+                {vistaCrono === "matriz" &&
+                  (() => {
+                    const totalAsist = actividades.filter((a) => a.verificador_asistencia).length;
+                    const totalActa = actividades.filter((a) => a.verificador_acta).length;
+                    const totalFotos = actividades.filter((a) => a.verificador_fotos).length;
+                    const filas = actividades.filter((a) => {
+                      const c = [
+                        a.verificador_asistencia,
+                        a.verificador_acta,
+                        a.verificador_fotos,
+                      ].filter(Boolean).length;
+                      if (matrizFiltro === "completas") return c === 3;
+                      if (matrizFiltro === "incompletas") return c < 3;
+                      return true;
+                    });
+
+                    return (
+                      <div className="rounded-lg border border-zinc-200/80 bg-white shadow-2xs overflow-hidden">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 bg-zinc-50/60 px-4 py-2.5">
+                          <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-100/80 p-0.5">
+                            {[
+                              ["todas", `Todas (${actividades.length})`],
+                              ["incompletas", "Verificadores pendientes"],
+                              ["completas", "Completas (3/3)"],
+                            ].map(([id, lbl]) => (
+                              <button
+                                key={id}
+                                type="button"
+                                onClick={() => setMatrizFiltro(id)}
+                                className={`rounded px-2.5 py-0.5 text-[11px] font-medium cursor-pointer transition-colors ${
+                                  matrizFiltro === id
+                                    ? "bg-white text-zinc-900 shadow-2xs"
+                                    : "text-zinc-600 hover:text-zinc-900"
+                                }`}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-4 font-mono text-[11px] text-zinc-600 tnum">
+                            <span>Asistencias: <strong className="text-zinc-900">{totalAsist}/{actividades.length}</strong></span>
+                            <span>Actas: <strong className="text-zinc-900">{totalActa}/{actividades.length}</strong></span>
+                            <span>Fotos: <strong className="text-zinc-900">{totalFotos}/{actividades.length}</strong></span>
+                          </div>
+                        </div>
+
+                        {filas.length === 0 ? (
+                          <div className="p-8 text-center text-xs text-zinc-500">
+                            No hay actividades para mostrar con este filtro.
+                          </div>
+                        ) : (
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-left text-xs">
+                              <thead className="border-b border-zinc-200 bg-zinc-50/40 text-[10px] uppercase tracking-wider text-zinc-500">
+                                <tr>
+                                  <th className="px-3.5 py-2.5 w-20">PAS</th>
+                                  <th className="px-3.5 py-2.5">Actividad / Hito</th>
+                                  <th className="px-3.5 py-2.5 w-32">Fecha</th>
+                                  <th className="px-3.5 py-2.5 w-36">Estado</th>
+                                  <th className="px-3 py-2.5 text-center w-24">Asist.</th>
+                                  <th className="px-3 py-2.5 text-center w-24">Acta</th>
+                                  <th className="px-3 py-2.5 text-center w-24">Fotos</th>
+                                  <th className="px-3.5 py-2.5 text-right w-24">Cumpl.</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-zinc-100">
+                                {filas.map((a, idx) => {
+                                  const checks = [
+                                    a.verificador_asistencia,
+                                    a.verificador_acta,
+                                    a.verificador_fotos,
+                                  ].filter(Boolean).length;
+                                  return (
+                                    <tr key={a.id} className="hover:bg-zinc-50/60">
+                                      <td className="px-3.5 py-2 font-mono text-[11px] font-semibold text-zinc-500 tnum">
+                                        {String(a.mes_numero || idx + 1).padStart(2, "0")}
+                                      </td>
+                                      <td className="px-3.5 py-2">
+                                        <div className="font-medium text-zinc-900">{a.titulo}</div>
+                                        <div className="text-[11px] text-zinc-500">{a.tipo_display}</div>
+                                      </td>
+                                      <td className="px-3.5 py-2 font-mono text-[11px] text-zinc-700 tnum">
+                                        {formatDateCl(a.fecha_inicio)}
+                                      </td>
+                                      <td className="px-3.5 py-2">
+                                        <select
+                                          value={a.estado}
+                                          onChange={(e) =>
+                                            handleActualizarActividadCampos(a.id, {
+                                              estado: e.target.value,
+                                            })
+                                          }
+                                          className="w-full rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-800 cursor-pointer focus:outline-none"
+                                        >
+                                          <option value="programada">Programada</option>
+                                          <option value="realizada">Realizada</option>
+                                          <option value="reprogramada">Reprogramada</option>
+                                          <option value="cancelada">Cancelada</option>
+                                        </select>
+                                      </td>
+                                      {[
+                                        "verificador_asistencia",
+                                        "verificador_acta",
+                                        "verificador_fotos",
+                                      ].map((campo) => {
+                                        const activo = Boolean(a[campo]);
+                                        return (
+                                          <td key={campo} className="px-3 py-2 text-center">
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                handleActualizarActividadCampos(a.id, {
+                                                  [campo]: !activo,
+                                                })
+                                              }
+                                              className={`inline-flex h-6 w-10 items-center justify-center rounded border text-[11px] font-semibold cursor-pointer transition-colors ${
+                                                activo
+                                                  ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                                                  : "border-zinc-200 bg-white text-zinc-400 hover:bg-zinc-50"
+                                              }`}
+                                            >
+                                              {activo ? "✓" : "—"}
+                                            </button>
+                                          </td>
+                                        );
+                                      })}
+                                      <td className="px-3.5 py-2 text-right font-mono text-[11px] font-semibold tnum">
+                                        <span
+                                          className={`inline-block rounded px-2 py-0.5 ${
+                                            checks === 3
+                                              ? "bg-emerald-50 text-emerald-700"
+                                              : checks > 0
+                                                ? "bg-amber-50 text-amber-700"
+                                                : "bg-zinc-100 text-zinc-500"
+                                          }`}
+                                        >
+                                          {checks}/3
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
                       </div>
                     );
                   })()}
