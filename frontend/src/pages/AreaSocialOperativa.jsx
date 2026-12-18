@@ -643,13 +643,13 @@ export default function AreaSocialOperativa() {
           className="flex items-center gap-5 overflow-x-auto scrollbar-none -mb-px"
         >
           {[
-            { id: "embudo", label: "Embudo y Semáforo", icon: Layers },
-            { id: "metricas", label: "Métricas y Presentación", icon: BarChart3 },
-            { id: "nomina", label: "Nómina Operativa", count: embudo.total, icon: Users },
-            { id: "ahorro", label: "Ahorro y Certificación", count: embudo.falta_ahorro, icon: PiggyBank },
-            { id: "rukan", label: "Cruce RUKAN PDF", icon: ScanLine },
-            { id: "asistente", label: "Oficios y Comunicados", icon: FileText },
-            { id: "importar", label: "Importar / Comités", icon: Upload },
+            { id: "embudo", label: "Embudo", icon: Layers },
+            { id: "metricas", label: "Métricas", icon: BarChart3 },
+            { id: "nomina", label: "Nómina", count: embudo.total, icon: Users },
+            { id: "ahorro", label: "Ahorro", count: embudo.falta_ahorro, icon: PiggyBank },
+            { id: "rukan", label: "RUKAN", icon: ScanLine },
+            { id: "asistente", label: "Oficios", icon: FileText },
+            { id: "importar", label: "Comités", icon: Upload },
           ].map((t) => {
             const Icon = t.icon;
             const active = tab === t.id;
@@ -750,7 +750,7 @@ export default function AreaSocialOperativa() {
       )}
 
       {/* Franja de Telemetría del Comité */}
-      {tab !== "importar" && (
+      {tab !== "importar" && tab !== "metricas" && (
         <div className="grid grid-cols-2 divide-y divide-zinc-200/80 rounded-lg border border-zinc-200/80 bg-white shadow-2xs sm:grid-cols-5 sm:divide-y-0 sm:divide-x">
           <div className="px-3.5 py-2.5">
             <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">

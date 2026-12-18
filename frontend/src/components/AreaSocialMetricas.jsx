@@ -523,69 +523,114 @@ export default function AreaSocialMetricas({
             : "space-y-4"
       }
     >
-      {/* Barra superior de presentación y exportación */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-200/80 bg-white px-4 py-3 shadow-2xs">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
-              Presentación
-            </span>
-            <h2 className="text-sm sm:text-base font-semibold tracking-tight text-zinc-900 truncate">
+      {/* Barra mínima estilo Stripe/Apple (en pantalla completa muestra el título del comité) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {isFullscreen ? (
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+              {contexto.subtitulo} · Corte al {contexto.fecha_corte}
+            </div>
+            <h2 className="text-lg font-semibold tracking-tight text-zinc-900 truncate">
               {contexto.titulo}
             </h2>
           </div>
-          <p className="text-[11px] text-zinc-500 mt-0.5">
-            {contexto.subtitulo} · Corte al {contexto.fecha_corte} · {kpis.total_familias} familias
-          </p>
-        </div>
+        ) : (
+          <div className="flex items-center gap-3">
+            <div className="inline-flex rounded-lg bg-zinc-100 p-0.5 border border-zinc-200/60">
+              <button
+                type="button"
+                onClick={() => setModoSlides(false)}
+                className={`rounded-md px-3 py-1 text-xs font-medium transition-all cursor-pointer ${
+                  !modoSlides
+                    ? "bg-white text-zinc-900 shadow-2xs"
+                    : "text-zinc-500 hover:text-zinc-900"
+                }`}
+              >
+                Panel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModoSlides(true);
+                  setSlideIdx(0);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-all cursor-pointer ${
+                  modoSlides
+                    ? "bg-white text-zinc-900 shadow-2xs"
+                    : "text-zinc-500 hover:text-zinc-900"
+                }`}
+              >
+                <Presentation size={12} />
+                Diapositivas
+              </button>
+            </div>
+            <span className="hidden sm:inline text-[11px] text-zinc-400">
+              Corte {contexto.fecha_corte}
+            </span>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
+          {isFullscreen && (
+            <div className="inline-flex rounded-lg bg-zinc-100 p-0.5 border border-zinc-200/60 mr-1">
+              <button
+                type="button"
+                onClick={() => setModoSlides(false)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                  !modoSlides ? "bg-white text-zinc-900 shadow-2xs" : "text-zinc-500"
+                }`}
+              >
+                Panel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModoSlides(true);
+                  setSlideIdx(0);
+                }}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                  modoSlides ? "bg-white text-zinc-900 shadow-2xs" : "text-zinc-500"
+                }`}
+              >
+                Diapositivas
+              </button>
+            </div>
+          )}
+
           <button
             type="button"
-            onClick={() => {
-              setModoSlides((v) => !v);
-              setSlideIdx(0);
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-              modoSlides
-                ? "border-zinc-900 bg-zinc-900 text-white"
-                : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+            onClick={() => setMostrarNotas((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              mostrarNotas
+                ? "border-zinc-900 bg-zinc-50 text-zinc-900"
+                : "border-zinc-200/80 bg-white text-zinc-600 hover:text-zinc-900 hover:bg-zinc-50"
             }`}
           >
-            <Presentation size={14} />
-            {modoSlides ? "Vista Panel Completo" : "Vista Diapositivas"}
+            <FileText size={13} />
+            Notas
           </button>
 
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:text-zinc-900 hover:bg-zinc-50 transition-colors cursor-pointer"
           >
-            {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            {isFullscreen ? "Salir pantalla completa" : "Pantalla completa"}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMostrarNotas((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 cursor-pointer"
-          >
-            <FileText size={14} />
-            Notas
+            {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            {isFullscreen ? "Salir" : "Pantalla completa"}
           </button>
 
           <button
             type="button"
             onClick={handleExportarDocx}
             disabled={exportandoDocx}
-            className="inline-flex items-center gap-1.5 rounded-md bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-60 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-60 transition-colors cursor-pointer shadow-2xs"
           >
             {exportandoDocx ? (
-              <Loader2 size={14} className="animate-spin" />
+              <Loader2 size={13} className="animate-spin" />
             ) : (
-              <Download size={14} />
+              <Download size={13} />
             )}
-            {exportandoDocx ? "Generando .docx..." : "Exportar Informe (.docx)"}
+            {exportandoDocx ? "Generando .docx..." : "Exportar .docx"}
           </button>
         </div>
       </div>
@@ -661,49 +706,53 @@ export default function AreaSocialMetricas({
           BLOQUE 1: KPIs EXACTOS + HABILITACIÓN Y BRECHAS
          ==================================================================== */}
       <div className={mostrarSlide(0) ? "space-y-4" : "sr-only"}>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-zinc-200/70 rounded-xl border border-zinc-200/80 bg-white shadow-2xs">
           {[
             {
-              label: "Total Familias",
+              label: "Familias",
               value: kpis.total_familias,
               sub: kpis.total_personas_nucleos
-                ? `${kpis.total_personas_nucleos} personas en núcleos (prom. ${kpis.promedio_integrantes})`
+                ? `${kpis.total_personas_nucleos} personas · prom. ${kpis.promedio_integrantes}`
                 : "Padrón operativo activo",
               accent: "text-zinc-900",
             },
             {
-              label: "Habilitadas para Postular",
-              value: `${kpis.aptos} (${kpis.aptos_pct}%)`,
+              label: "Habilitadas",
+              value: `${kpis.aptos}`,
+              badge: `${kpis.aptos_pct}%`,
               sub: `${kpis.observados} observadas · ${kpis.bloqueados} bloqueadas`,
               accent: "text-emerald-700",
             },
             {
-              label: "RSH Preferente (≤ 40%)",
-              value: `${kpis.rsh_preferente} (${kpis.rsh_preferente_pct}%)`,
+              label: "RSH Preferente (≤40%)",
+              value: `${kpis.rsh_preferente}`,
+              badge: `${kpis.rsh_preferente_pct}%`,
               sub:
                 kpis.rsh_promedio !== null
                   ? `Promedio efectivo: ${kpis.rsh_promedio}%`
-                  : "Sin tramo promedio calculado",
+                  : "Sin tramo promedio",
               accent: "text-zinc-900",
             },
             {
               label: "Ahorro Acumulado",
               value: formatUf(kpis.ahorro_total_uf),
-              sub: `Brecha pendiente: ${formatUf(kpis.brecha_ahorro_uf)}`,
+              sub: `Brecha: ${formatUf(kpis.brecha_ahorro_uf)}`,
               accent: "text-zinc-900",
             },
           ].map((k) => (
-            <div
-              key={k.label}
-              className="rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs"
-            >
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                {k.label}
+            <div key={k.label} className="px-5 py-4">
+              <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                <span>{k.label}</span>
+                {k.badge && (
+                  <span className="font-mono text-[11px] font-semibold text-emerald-700 tnum">
+                    {k.badge}
+                  </span>
+                )}
               </div>
-              <div className={`mt-1.5 font-mono text-2xl font-bold tnum ${k.accent}`}>
+              <div className={`mt-1 font-mono text-2xl font-semibold tracking-tight tnum ${k.accent}`}>
                 {k.value}
               </div>
-              <div className="mt-1 text-[11px] text-zinc-500">{k.sub}</div>
+              <div className="mt-0.5 text-[11px] text-zinc-500">{k.sub}</div>
             </div>
           ))}
         </div>
