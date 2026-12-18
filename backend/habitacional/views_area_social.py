@@ -102,6 +102,7 @@ def _serialize_socio_operativo(p: Persona) -> dict:
         discapacidad=p.discapacidad,
         tiene_etnia=persona_tiene_etnia(p),
         es_unipersonal=es_unipersonal,
+        integrantes=integrantes,
         ahorro_minimo_base=(
             aho.ahorro_minimo if (aho and aho.ahorro_minimo is not None) else Decimal("10")
         ),
@@ -180,7 +181,9 @@ def _serialize_socio_operativo(p: Persona) -> dict:
         "fuente_pct": reglas["fuente_pct"],
         "sobre_40": reglas["sobre_40"],
         "vivienda_tipo": reglas["vivienda_tipo"],
+        "exento_ahorro": reglas["exento_ahorro"],
         "criterios_excepcion": reglas["criterios_excepcion"],
+        "subsidios_complementarios": reglas["subsidios_complementarios"],
         "datos_pendientes": datos_pendientes,
         "rsh_tramo": (rsh.tramo if rsh else "") or "",
         "ahorro_monto": aho_monto,

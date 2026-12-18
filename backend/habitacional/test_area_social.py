@@ -396,11 +396,11 @@ class AreaSocialOperativaAPITests(APITestCase):
         self.assertEqual(c1["vivienda_tipo"], "Vivienda Tipo")
         self.assertFalse(c1["falta_ahorro"])
 
-        # 2. Sobre 40% (70%) -> Vivienda Tipo 35 UF, ahorro mínimo 15 UF (12 < 15 => falta ahorro)
+        # 2. Sobre 40% (70% en tramo 61-80% DS49 Art. 37) -> Vivienda Tipo 35 UF, ahorro mínimo 25 UF
         c2 = por_nombre["Caso Sobre 40"]
         self.assertTrue(c2["sobre_40"])
         self.assertEqual(c2["vivienda_tipo"], "Vivienda Tipo 35 UF")
-        self.assertEqual(c2["ahorro_minimo"], 15.0)
+        self.assertEqual(c2["ahorro_minimo"], 25.0)
         self.assertTrue(c2["falta_ahorro"])
 
         # 3. Unipersonal con calidad indígena habilitada y cruzada con RSH
@@ -445,3 +445,33 @@ class AreaSocialOperativaAPITests(APITestCase):
         )
         self.assertTrue(r_docx.content.startswith(b"PK"))
         self.assertGreater(len(r_docx.content), 5000)
+
+    def test_estandarizacion_ds10_y_ds49_art35(self):
+        from decimal import Decimal
+        from habitacional.services.excel_importer import calcular_reglas_normativas
+
+        # DS10 Art. 11: Adulto mayor <= 40% queda exento de ahorro (0 UF)
+        r_am_ds10 = calcular_reglas_normativas(
+            rsh_pct=40,
+            decreto="DS10",
+            persona_mayor=True,
+            es_unipersonal=True,
+        )
+        self.assertEqual(r_am_ds10["ahorro_requerido"], Decimal("0"))
+        self.assertTrue(r_am_ds10["exento_ahorro"])
+        self.assertTrue(r_am_ds10["estado_unipersonal"]["habilitada"])
+
+        # DS10 Art. 11: tramo 41-60% -> 30 UF; >60% -> 50 UF
+        r_60_ds10 = calcular_reglas_normativas(rsh_pct=55, decreto="DS10")
+        self.assertEqual(r_60_ds10["ahorro_requerido"], Decimal("30"))
+        r_70_ds10 = calcular_reglas_normativas(rsh_pct=70, decreto="DS10")
+        self.assertEqual(r_70_ds10["ahorro_requerido"], Decimal("50"))
+
+        # DS49 Art. 35 e): Subsidio Grupo Familiar (+70 UF) con 4 integrantes + Adulto Mayor
+        r_gf = calcular_reglas_normativas(
+            rsh_pct=40,
+            decreto="DS49",
+            persona_mayor=True,
+            integrantes=4,
+        )
+        self.assertTrue(any("Grupo Familiar" in x for x in r_gf["subsidios_complementarios"]))

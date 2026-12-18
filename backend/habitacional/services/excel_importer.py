@@ -745,6 +745,7 @@ def importar_excel(
                     discapacidad=p.discapacidad,
                     tiene_etnia=persona_tiene_etnia(p),
                     es_unipersonal=es_uni,
+                    integrantes=integrantes_val,
                     ahorro_minimo_base=ahorro_minimo,
                 )
                 ahorro_req = reglas["ahorro_requerido"]
@@ -2217,15 +2218,24 @@ def calcular_reglas_normativas(
     discapacidad=False,
     tiene_etnia=False,
     es_unipersonal=False,
+    integrantes=None,
     ahorro_minimo_base=Decimal("10"),
 ):
     """
-    Motor normativo único para DS49 / DS10 / DS01 / DS19 / DS27:
+    Motor normativo estandarizado según D.S. N° 49 (V. y U.) 2011 y D.S. N° 10 (V. y U.) 2015:
     - Si % MINVU Conecta < % RSH, prevalece % MINVU Conecta como % efectivo de postulación.
-    - <= 40%: ahorro mínimo del decreto, accede a Vivienda Tipo.
-    - > 40%: verificar exigencia de ahorro (15 UF DS49/DS10, 20 UF DS19, etc.) y accede a Vivienda Tipo 35 UF.
-    - Unipersonal: Discapacidad, Calidad Indígena y Adulto Mayor habilitan excepción legal,
-      cruzada con el % efectivo de postulación.
+    - D.S. 49 (Art. 37, postulación colectiva/CSP):
+      <= 50%: 10 UF (<=40% tramo preferente; 41-50% sujeto a cupo 30% sobre 40% y Vivienda Tipo 35 UF)
+      51%-60%: 15 UF (+ 15 UF post selección) · Vivienda Tipo 35 UF
+      61%-80%: 25 UF (+ 15 UF post selección) · Vivienda Tipo 35 UF
+      81%-90%+: 50 UF (+ 30 UF post selección) · Vivienda Tipo 35 UF
+    - D.S. 10 (Art. 11, Habitabilidad Rural - Construcción):
+      <= 40%: 10 UF (0 UF si Adulto Mayor >= 60 años, exención Art. 11)
+      41%-60%: 30 UF · Vivienda Tipo 35 UF
+      >= 61%: 50 UF · Vivienda Tipo 35 UF
+    - Unipersonal:
+      DS49 Art. 4 h): Adulto Mayor >= 60, Discapacidad (RND), Calidad Indígena (Ley 19.253), Víctima/Viudez.
+      DS10 Art. 27 e): Mismas causales + numeral vi) Construcción de Vivienda Nueva en áreas rurales.
     """
     rsh_num = float(rsh_pct) if rsh_pct is not None else None
     minvu_num = float(minvu_pct) if minvu_pct is not None else None
@@ -2242,9 +2252,30 @@ def calcular_reglas_normativas(
 
     dec = (decreto or "DS49").strip().upper()
     sobre_40 = bool(pct_efectivo is not None and pct_efectivo > 40)
+    ahorro_base = Decimal(str(ahorro_minimo_base or "10"))
+    exento_ahorro = False
 
-    if dec in {"DS49", "DS10"}:
-        ahorro_req = Decimal("15") if sobre_40 else Decimal(str(ahorro_minimo_base or "10"))
+    if dec == "DS49":
+        if pct_efectivo is None or pct_efectivo <= 50:
+            ahorro_req = ahorro_base
+        elif pct_efectivo <= 60:
+            ahorro_req = Decimal("15")
+        elif pct_efectivo <= 80:
+            ahorro_req = Decimal("25")
+        else:
+            ahorro_req = Decimal("50")
+        vivienda_tipo = "Vivienda Tipo 35 UF" if sobre_40 else "Vivienda Tipo"
+    elif dec == "DS10":
+        if pct_efectivo is None or pct_efectivo <= 40:
+            if persona_mayor and pct_efectivo is not None and pct_efectivo <= 40:
+                ahorro_req = Decimal("0")
+                exento_ahorro = True
+            else:
+                ahorro_req = ahorro_base
+        elif pct_efectivo <= 60:
+            ahorro_req = Decimal("30")
+        else:
+            ahorro_req = Decimal("50")
         vivienda_tipo = "Vivienda Tipo 35 UF" if sobre_40 else "Vivienda Tipo"
     elif dec == "DS19":
         ahorro_req = Decimal("20") if sobre_40 else Decimal("10")
@@ -2261,48 +2292,52 @@ def calcular_reglas_normativas(
         ahorro_req = Decimal("5") if sobre_40 else Decimal("3")
         vivienda_tipo = "Mejoramiento (>40%)" if sobre_40 else "Mejoramiento"
     else:
-        ahorro_req = Decimal("15") if sobre_40 else Decimal(str(ahorro_minimo_base or "10"))
+        ahorro_req = Decimal("15") if sobre_40 else ahorro_base
         vivienda_tipo = "Vivienda Tipo 35 UF" if sobre_40 else "Vivienda Tipo"
 
     criterios_excepcion = []
     if persona_mayor:
-        criterios_excepcion.append("Adulto mayor")
+        criterios_excepcion.append("Adulto mayor (≥60 años)")
     if discapacidad:
-        criterios_excepcion.append("Discapacidad acreditada")
+        criterios_excepcion.append("Discapacidad acreditada (RND)")
     if tiene_etnia:
         criterios_excepcion.append("Calidad indígena / pueblo originario")
+    if dec == "DS10" and es_unipersonal:
+        criterios_excepcion.append("Excepción rural (DS10 Art. 27 e) vi)")
+
+    subsidios_complementarios = []
+    n_int = int(integrantes) if integrantes is not None else None
+    if dec == "DS49" and n_int is not None and (n_int >= 5 or (n_int == 4 and persona_mayor)):
+        subsidios_complementarios.append("Grupo Familiar (+70 UF · Art. 35 e)")
+    if discapacidad and dec in {"DS49", "DS10"}:
+        subsidios_complementarios.append("Discapacidad (+20 a +80 UF · Mov. Reducida)")
+    if exento_ahorro:
+        subsidios_complementarios.append("Exención ahorro Adulto Mayor ≤40% (DS10 Art. 11)")
 
     estado_unipersonal = None
     if es_unipersonal:
-        if criterios_excepcion:
-            cruz = (
-                f"{int(pct_efectivo) if pct_efectivo == int(pct_efectivo) else pct_efectivo}% ({fuente_pct})"
-                if pct_efectivo is not None
-                else "RSH pendiente"
-            )
-            estado_unipersonal = {
-                "habilitada": True,
-                "criterios": criterios_excepcion,
-                "cruce_rsh": cruz,
-                "sobre_40": sobre_40,
-                "vivienda_tipo": vivienda_tipo,
-            }
-        else:
-            estado_unipersonal = {
-                "habilitada": dec != "DS49",
-                "criterios": [],
-                "cruce_rsh": f"{pct_efectivo}% ({fuente_pct})" if pct_efectivo is not None else "RSH pendiente",
-                "sobre_40": sobre_40,
-                "vivienda_tipo": vivienda_tipo,
-            }
+        cruz = (
+            f"{int(pct_efectivo) if pct_efectivo == int(pct_efectivo) else pct_efectivo}% ({fuente_pct})"
+            if pct_efectivo is not None
+            else "RSH pendiente"
+        )
+        estado_unipersonal = {
+            "habilitada": bool(criterios_excepcion) or dec != "DS49",
+            "criterios": criterios_excepcion,
+            "cruce_rsh": cruz,
+            "sobre_40": sobre_40,
+            "vivienda_tipo": vivienda_tipo,
+        }
 
     return {
         "pct_efectivo": pct_efectivo,
         "fuente_pct": fuente_pct,
         "sobre_40": sobre_40,
         "ahorro_requerido": ahorro_req,
+        "exento_ahorro": exento_ahorro,
         "vivienda_tipo": vivienda_tipo,
         "criterios_excepcion": criterios_excepcion,
+        "subsidios_complementarios": subsidios_complementarios,
         "estado_unipersonal": estado_unipersonal,
     }
 
