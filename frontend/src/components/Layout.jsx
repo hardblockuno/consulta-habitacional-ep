@@ -48,10 +48,8 @@ function getNavSectionsForUser(user) {
       {
         title: "ÁREA SOCIAL",
         items: [
-          { to: "/demanda", label: "Organización Demanda", icon: Users },
-          { to: "/bases-datos", label: "Bases de datos", icon: Database },
-          { to: "/extraer-ahorro", label: "Extraer ahorro", icon: PiggyBank },
-          { to: "/extraer-rukan", label: "Extraer RUKAN", icon: ScanLine },
+          { to: "/demanda", label: "Gestión de Comités", icon: Users },
+          { to: "/bases-datos", label: "Padrón Global", icon: Database },
         ],
       },
       {
@@ -94,8 +92,8 @@ function getNavSectionsForUser(user) {
       {
         title: "ÁREA SOCIAL",
         items: [
-          { to: "/demanda", label: "Organización Demanda", icon: Users },
-          { to: "/bases-datos", label: "Bases de datos", icon: Database },
+          { to: "/demanda", label: "Gestión de Comités", icon: Users },
+          { to: "/bases-datos", label: "Padrón Global", icon: Database },
         ],
       },
       {
@@ -144,10 +142,8 @@ function getNavSectionsForUser(user) {
     {
       title: "ÁREA SOCIAL",
       items: [
-        { to: "/demanda", label: "Organización Demanda", icon: Users, primary: true },
-        { to: "/bases-datos", label: "Bases de datos", icon: Database },
-        { to: "/extraer-ahorro", label: "Extraer ahorro", icon: PiggyBank },
-        { to: "/extraer-rukan", label: "Extraer RUKAN", icon: ScanLine },
+        { to: "/demanda", label: "Gestión de Comités", icon: Users, primary: true },
+        { to: "/bases-datos", label: "Padrón Global", icon: Database },
       ],
     },
     {

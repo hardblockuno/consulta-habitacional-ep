@@ -1,0 +1,718 @@
+import json
+import logging
+import os
+import re
+import sys
+from decimal import Decimal, InvalidOperation
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from django.conf import settings
+from django.db import transaction
+from django.db.models import Prefetch
+from rest_framework import parsers, permissions, status
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .models import (
+    Ahorro,
+    Alerta,
+    CaracterizacionSocial,
+    Comite,
+    Observacion,
+    Persona,
+    Postulacion,
+    RSH,
+)
+from .services.gemini_excel_analyzer import (
+    DEFAULT_GEMINI_MODEL,
+    GEMINI_API_URL_TEMPLATE,
+    get_gemini_api_key,
+)
+from .services.rukan_ai import (
+    RukanAIConfigurationError,
+    RukanAIError,
+    RukanAIQuotaError,
+    extraer_rukan_con_ia,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _normalizar_rut_alnum(rut_str: str) -> str:
+    return re.sub(r"[^0-9Kk]", "", str(rut_str or "")).upper()
+
+
+def _formatear_rut_canonico(rut_str: str) -> str:
+    limpio = _normalizar_rut_alnum(rut_str)
+    if len(limpio) < 2:
+        return str(rut_str or "").strip()
+    return f"{limpio[:-1]}-{limpio[-1]}"
+
+
+def _serialize_socio_operativo(p: Persona) -> dict:
+    car = getattr(p, "caracterizacion_social", None)
+    rsh = getattr(p, "rsh", None)
+    aho = getattr(p, "ahorro", None)
+    post = getattr(p, "postulacion", None)
+
+    alertas_list = [
+        {
+            "id": a.id,
+            "tipo": a.tipo,
+            "severidad": a.severidad,
+            "titulo": a.titulo,
+            "detalle": a.detalle,
+            "impacta_estado": a.impacta_estado,
+        }
+        for a in p.alertas.all()
+        if a.activa
+    ]
+
+    rsh_pct = float(rsh.porcentaje) if (rsh and rsh.porcentaje is not None) else None
+    aho_monto = float(aho.monto_actual) if (aho and aho.monto_actual is not None) else None
+    aho_min = float(aho.ahorro_minimo) if (aho and aho.ahorro_minimo is not None) else 10.0
+    aho_cuenta = (aho.numero_cuenta if aho else "") or ""
+    aho_banco = (aho.banco if aho else "") or ""
+
+    falta_ahorro = bool(
+        (aho and aho.insuficiente)
+        or aho_monto is None
+        or (aho_min > 0 and aho_monto < aho_min)
+    )
+    sin_cuenta = not aho_cuenta.strip() or not aho_banco.strip()
+    exento_rsh = bool(p.persona_mayor or p.discapacidad)
+    rsh_observado = bool(rsh_pct is None or (rsh_pct > 40 and not exento_rsh))
+
+    integrantes = car.integrantes if car else None
+    grupo_txt = " ".join(
+        filter(None, [car.grupo_familiar if car else "", car.tipo_familia if car else ""])
+    ).lower()
+    es_unipersonal = bool(
+        integrantes == 1 or "unipersonal" in grupo_txt or "persona sola" in grupo_txt
+    )
+
+    motivos = []
+    if falta_ahorro:
+        motivos.append("Ahorro bajo mínimo")
+    if sin_cuenta:
+        motivos.append("Sin cuenta/banco")
+    if rsh_pct is None:
+        motivos.append("Sin RSH")
+    elif rsh_pct > 40 and not exento_rsh:
+        motivos.append(f"RSH {int(rsh_pct)}%")
+    for al in alertas_list:
+        if al["titulo"] and al["titulo"] not in motivos:
+            motivos.append(al["titulo"])
+
+    ultima_obs = ""
+    if hasattr(p, "_prefetched_objects_cache") and "observaciones" in p._prefetched_objects_cache:
+        obs_items = list(p.observaciones.all())
+        if obs_items:
+            ultima_obs = obs_items[0].texto
+
+    return {
+        "id": p.id,
+        "comite_id": p.comite_id,
+        "comite_nombre": p.comite.nombre if p.comite_id else "",
+        "comite_decreto": p.comite.decreto if p.comite_id else "DS49",
+        "rut": p.rut,
+        "nombre": p.nombre,
+        "telefono": p.telefono or "",
+        "correo": p.correo or "",
+        "direccion": p.direccion or "",
+        "edad": p.edad,
+        "persona_mayor": p.persona_mayor,
+        "discapacidad": p.discapacidad,
+        "neurodivergencia": p.neurodivergencia,
+        "etnia": p.etnia or "",
+        "es_unipersonal": es_unipersonal,
+        "estado_general": p.estado_general,
+        "rsh_porcentaje": rsh_pct,
+        "rsh_tramo": (rsh.tramo if rsh else "") or "",
+        "ahorro_monto": aho_monto,
+        "ahorro_minimo": aho_min,
+        "ahorro_cuenta": aho_cuenta,
+        "ahorro_banco": aho_banco,
+        "falta_ahorro": falta_ahorro,
+        "sin_cuenta": sin_cuenta,
+        "rsh_observado": rsh_observado,
+        "integrantes": integrantes,
+        "grupo_familiar": (car.grupo_familiar if car else "") or "",
+        "observacion_social": (car.observaciones if car else "") or "",
+        "ultima_bitacora": ultima_obs,
+        "programa": (post.programa if post else "") or "",
+        "estado_postulacion": (post.estado if post else "") or "",
+        "alertas": alertas_list,
+        "alertas_criticas": sum(1 for a in alertas_list if a["severidad"] == Alerta.SEVERIDAD_CRITICA),
+        "motivos_pendientes": motivos,
+    }
+
+
+def _obtener_queryset_operativo():
+    return Persona.objects.select_related(
+        "comite",
+        "caracterizacion_social",
+        "rsh",
+        "ahorro",
+        "postulacion",
+    ).prefetch_related(
+        Prefetch("alertas", queryset=Alerta.objects.filter(activa=True)),
+        "observaciones",
+    )
+
+
+class ComiteOperativoAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        comite_param = (request.query_params.get("comite") or "").strip()
+        comites_qs = Comite.objects.filter(activo=True).order_by("nombre")
+
+        # Resumen de todos los comités para el selector y vista comparativa
+        todas_personas = list(_obtener_queryset_operativo().filter(comite__activo=True))
+        por_comite = {}
+        for p in todas_personas:
+            por_comite.setdefault(p.comite_id, []).append(p)
+
+        comites_lista = []
+        for c in comites_qs:
+            plist = por_comite.get(c.id, [])
+            total_c = len(plist)
+            aptos_c = sum(1 for x in plist if x.estado_general == Persona.ESTADO_APTA)
+            obs_c = sum(1 for x in plist if x.estado_general == Persona.ESTADO_OBSERVADA)
+            bloq_c = sum(1 for x in plist if x.estado_general == Persona.ESTADO_BLOQUEADA)
+            comites_lista.append(
+                {
+                    "id": c.id,
+                    "nombre": c.nombre,
+                    "comuna": c.comuna,
+                    "decreto": c.decreto,
+                    "decreto_display": c.get_decreto_display(),
+                    "total": total_c,
+                    "aptos": aptos_c,
+                    "observados": obs_c,
+                    "bloqueados": bloq_c,
+                    "habilitacion_pct": round((aptos_c / total_c) * 100) if total_c > 0 else 0,
+                }
+            )
+
+        comite_activo = None
+        if comite_param and comite_param != "__all__":
+            if comite_param.isdigit():
+                comite_activo = comites_qs.filter(id=int(comite_param)).first()
+            if not comite_activo:
+                comite_activo = comites_qs.filter(nombre__iexact=comite_param).first()
+
+        if comite_activo:
+            seleccion = por_comite.get(comite_activo.id, [])
+        elif comite_param == "__all__" or not comites_lista:
+            seleccion = todas_personas
+        else:
+            # Si no se indicó parámetro y hay comités, seleccionar el primero con socios (o el primero)
+            primero = next((c for c in comites_lista if c["total"] > 0), comites_lista[0])
+            comite_activo = comites_qs.filter(id=primero["id"]).first()
+            seleccion = por_comite.get(primero["id"], [])
+
+        nomina = [_serialize_socio_operativo(p) for p in seleccion]
+        total = len(nomina)
+        aptos = sum(1 for s in nomina if s["estado_general"] == Persona.ESTADO_APTA)
+        observados = sum(1 for s in nomina if s["estado_general"] == Persona.ESTADO_OBSERVADA)
+        bloqueados = sum(1 for s in nomina if s["estado_general"] == Persona.ESTADO_BLOQUEADA)
+        falta_ahorro = sum(1 for s in nomina if s["falta_ahorro"])
+        sin_cuenta = sum(1 for s in nomina if s["sin_cuenta"])
+        rsh_observado = sum(1 for s in nomina if s["rsh_observado"])
+        alertas_criticas = sum(1 for s in nomina if s["alertas_criticas"] > 0)
+        casos_especiales = sum(
+            1
+            for s in nomina
+            if s["persona_mayor"] or s["discapacidad"] or bool(s["etnia"].strip())
+        )
+        montos_ahorro = [s["ahorro_monto"] for s in nomina if s["ahorro_monto"] is not None]
+        ahorro_total = round(sum(montos_ahorro), 2) if montos_ahorro else 0.0
+        ahorro_prom = round(ahorro_total / len(montos_ahorro), 2) if montos_ahorro else 0.0
+        rsh_pref_count = sum(
+            1 for s in nomina if s["rsh_porcentaje"] is not None and s["rsh_porcentaje"] <= 40
+        )
+
+        return Response(
+            {
+                "comite_activo": (
+                    {
+                        "id": comite_activo.id,
+                        "nombre": comite_activo.nombre,
+                        "comuna": comite_activo.comuna,
+                        "decreto": comite_activo.decreto,
+                        "decreto_display": comite_activo.get_decreto_display(),
+                    }
+                    if comite_activo
+                    else None
+                ),
+                "es_consolidado": comite_activo is None,
+                "comites": comites_lista,
+                "embudo": {
+                    "total": total,
+                    "aptos": aptos,
+                    "aptos_pct": round((aptos / total) * 100) if total > 0 else 0,
+                    "observados": observados,
+                    "bloqueados": bloqueados,
+                    "falta_ahorro": falta_ahorro,
+                    "sin_cuenta": sin_cuenta,
+                    "rsh_observado": rsh_observado,
+                    "alertas_criticas": alertas_criticas,
+                    "casos_especiales": casos_especiales,
+                    "ahorro_total_uf": ahorro_total,
+                    "ahorro_promedio_uf": ahorro_prom,
+                    "rsh_preferente_pct": round((rsh_pref_count / total) * 100) if total > 0 else 0,
+                },
+                "nomina": nomina[:600],
+                "nomina_truncada": total > 600,
+            }
+        )
+
+
+class PersonaGestionRapidaAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def patch(self, request, pk: int):
+        try:
+            persona = _obtener_queryset_operativo().get(pk=pk)
+        except Persona.DoesNotExist:
+            return Response({"detail": "Socio no encontrado."}, status=status.HTTP_404_NOT_FOUND)
+
+        data = request.data
+        with transaction.atomic():
+            campos_persona = []
+            for campo in ("nombre", "telefono", "correo", "direccion", "etnia"):
+                if campo in data:
+                    setattr(persona, campo, str(data.get(campo) or "").strip())
+                    campos_persona.append(campo)
+
+            for flag in ("persona_mayor", "discapacidad", "neurodivergencia"):
+                if flag in data:
+                    setattr(persona, flag, bool(data.get(flag)))
+                    campos_persona.append(flag)
+
+            if "edad" in data:
+                raw_edad = data.get("edad")
+                persona.edad = int(raw_edad) if str(raw_edad or "").strip().isdigit() else None
+                campos_persona.append("edad")
+
+            if "estado_general" in data and data["estado_general"] in dict(Persona.ESTADO_CHOICES):
+                persona.estado_general = data["estado_general"]
+                campos_persona.append("estado_general")
+
+            if campos_persona:
+                campos_persona.append("actualizado_en")
+                persona.save(update_fields=campos_persona)
+
+            # RSH
+            if any(k in data for k in ("rsh_porcentaje", "rsh_tramo")):
+                rsh_obj, _ = RSH.objects.get_or_create(persona=persona)
+                if "rsh_porcentaje" in data:
+                    raw_rsh = str(data.get("rsh_porcentaje") or "").strip().replace(",", ".")
+                    if raw_rsh == "":
+                        rsh_obj.porcentaje = None
+                        rsh_obj.es_preferente = False
+                    else:
+                        try:
+                            val_rsh = Decimal(raw_rsh)
+                            rsh_obj.porcentaje = val_rsh
+                            rsh_obj.es_preferente = val_rsh <= Decimal("40")
+                        except InvalidOperation:
+                            pass
+                if "rsh_tramo" in data:
+                    rsh_obj.tramo = str(data.get("rsh_tramo") or "").strip()
+                rsh_obj.save()
+
+            # Ahorro
+            if any(k in data for k in ("ahorro_monto", "ahorro_minimo", "ahorro_cuenta", "ahorro_banco")):
+                aho_obj, _ = Ahorro.objects.get_or_create(persona=persona)
+                if "ahorro_cuenta" in data:
+                    aho_obj.numero_cuenta = str(data.get("ahorro_cuenta") or "").strip()
+                if "ahorro_banco" in data:
+                    aho_obj.banco = str(data.get("ahorro_banco") or "").strip()
+                if "ahorro_monto" in data:
+                    raw_m = str(data.get("ahorro_monto") or "").strip().replace(",", ".")
+                    try:
+                        aho_obj.monto_actual = Decimal(raw_m) if raw_m != "" else None
+                    except InvalidOperation:
+                        pass
+                if "ahorro_minimo" in data:
+                    raw_min = str(data.get("ahorro_minimo") or "").strip().replace(",", ".")
+                    try:
+                        aho_obj.ahorro_minimo = Decimal(raw_min) if raw_min != "" else None
+                    except InvalidOperation:
+                        pass
+                min_ref = aho_obj.ahorro_minimo if aho_obj.ahorro_minimo is not None else Decimal("10")
+                aho_obj.insuficiente = bool(
+                    aho_obj.monto_actual is None or aho_obj.monto_actual < min_ref
+                )
+                aho_obj.save()
+
+            # Caracterización Social
+            if any(k in data for k in ("integrantes", "grupo_familiar", "observacion_social")):
+                car_obj, _ = CaracterizacionSocial.objects.get_or_create(persona=persona)
+                if "integrantes" in data:
+                    raw_int = str(data.get("integrantes") or "").strip()
+                    car_obj.integrantes = int(raw_int) if raw_int.isdigit() else None
+                if "grupo_familiar" in data:
+                    car_obj.grupo_familiar = str(data.get("grupo_familiar") or "").strip()
+                if "observacion_social" in data:
+                    car_obj.observaciones = str(data.get("observacion_social") or "").strip()
+                car_obj.save()
+
+            # Resolver alerta puntual
+            resolver_id = data.get("resolver_alerta_id")
+            if resolver_id:
+                Alerta.objects.filter(id=resolver_id, persona=persona).update(activa=False)
+                if "estado_general" not in data:
+                    persona.actualizar_estado_general()
+
+            # Bitácora / Nueva observación
+            nueva_obs = str(data.get("nueva_observacion") or "").strip()
+            if nueva_obs:
+                perfil = getattr(request.user, "perfil", None)
+                autor = (
+                    (perfil.nombre_completo if perfil else "")
+                    or request.user.get_full_name()
+                    or request.user.username
+                )
+                Observacion.objects.create(persona=persona, texto=nueva_obs, autor=autor)
+
+        refrescada = _obtener_queryset_operativo().get(pk=persona.pk)
+        return Response(_serialize_socio_operativo(refrescada))
+
+
+class CruzarRukanConComiteAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [parsers.MultiPartParser, parsers.FormParser]
+
+    def post(self, request):
+        archivo = request.FILES.get("archivo")
+        if not archivo:
+            return Response(
+                {"detail": "Debes adjuntar un PDF de Ficha RUKAN."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            extraccion = extraer_rukan_con_ia(archivo, archivo.name)
+        except RukanAIConfigurationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except RukanAIQuotaError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        except RukanAIError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        rut_extraido = (extraccion.get("socio") or {}).get("rut") or ""
+        rut_norm = _normalizar_rut_alnum(rut_extraido)
+        persona_match = None
+        if rut_norm:
+            # Búsqueda exacta normalizando puntos y guiones
+            candidatos = _obtener_queryset_operativo().filter(
+                rut__icontains=rut_norm[:-1][:6]
+            )
+            for cand in candidatos:
+                if _normalizar_rut_alnum(cand.rut) == rut_norm:
+                    persona_match = cand
+                    break
+
+        grupo_fam = extraccion.get("grupo_familiar") or []
+        integrantes_rukan = max(len(grupo_fam), 1)
+        disc_rukan = any(bool(m.get("discapacidad")) for m in grupo_fam)
+
+        discrepancias = []
+        socio_actual = None
+        if persona_match:
+            socio_actual = _serialize_socio_operativo(persona_match)
+            int_sigep = socio_actual.get("integrantes")
+            if int_sigep != integrantes_rukan:
+                discrepancias.append(
+                    {
+                        "campo": "integrantes",
+                        "etiqueta": "Integrantes del hogar",
+                        "en_sigep": f"{int_sigep} pers." if int_sigep else "No registrado",
+                        "en_rukan": f"{integrantes_rukan} pers.",
+                    }
+                )
+            if disc_rukan and not socio_actual.get("discapacidad"):
+                discrepancias.append(
+                    {
+                        "campo": "discapacidad",
+                        "etiqueta": "Condición de discapacidad en hogar",
+                        "en_sigep": "No marcada",
+                        "en_rukan": "Detectada en ficha RUKAN",
+                    }
+                )
+            nombre_rukan = ((extraccion.get("socio") or {}).get("nombre") or "").strip()
+            if nombre_rukan and nombre_rukan.lower() != (socio_actual["nombre"] or "").lower():
+                discrepancias.append(
+                    {
+                        "campo": "nombre",
+                        "etiqueta": "Nombre titular",
+                        "en_sigep": socio_actual["nombre"],
+                        "en_rukan": nombre_rukan,
+                    }
+                )
+
+        return Response(
+            {
+                "extraccion": extraccion,
+                "cruce": {
+                    "encontrado": persona_match is not None,
+                    "socio_actual": socio_actual,
+                    "integrantes_detectados": integrantes_rukan,
+                    "discapacidad_detectada": disc_rukan,
+                    "discrepancias": discrepancias,
+                },
+            }
+        )
+
+
+class AplicarRukanEnFichaAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        extraccion = request.data.get("extraccion") or {}
+        socio_data = extraccion.get("socio") or {}
+        rut_raw = socio_data.get("rut") or ""
+        rut_norm = _normalizar_rut_alnum(rut_raw)
+        if len(rut_norm) < 2:
+            return Response(
+                {"detail": "La extracción RUKAN no contiene un RUT válido para vincular."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        persona_id = request.data.get("persona_id")
+        comite_id = request.data.get("comite_id")
+        grupo_fam = extraccion.get("grupo_familiar") or []
+        integrantes_rukan = max(len(grupo_fam), 1)
+        disc_rukan = any(bool(m.get("discapacidad")) for m in grupo_fam)
+        estado_rukan = str(extraccion.get("estado_rukan") or "Validado RUKAN").strip()
+        programa_rukan = str(extraccion.get("programa") or "").strip()
+
+        with transaction.atomic():
+            persona = None
+            if persona_id:
+                persona = Persona.objects.filter(pk=persona_id).first()
+            if not persona:
+                for cand in Persona.objects.filter(rut__icontains=rut_norm[:-1][:6]):
+                    if _normalizar_rut_alnum(cand.rut) == rut_norm:
+                        persona = cand
+                        break
+
+            if not persona:
+                comite = Comite.objects.filter(pk=comite_id).first() if comite_id else Comite.objects.filter(activo=True).first()
+                if not comite:
+                    return Response(
+                        {"detail": "Selecciona un comité activo para incorporar al nuevo socio."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                persona = Persona.objects.create(
+                    comite=comite,
+                    rut=_formatear_rut_canonico(rut_raw),
+                    nombre=(socio_data.get("nombre") or "Socio RUKAN").strip(),
+                    discapacidad=disc_rukan,
+                )
+            else:
+                updates = []
+                if disc_rukan and not persona.discapacidad:
+                    persona.discapacidad = True
+                    updates.append("discapacidad")
+                if socio_data.get("nombre") and not persona.nombre:
+                    persona.nombre = socio_data["nombre"].strip()
+                    updates.append("nombre")
+                if updates:
+                    updates.append("actualizado_en")
+                    persona.save(update_fields=updates)
+
+            car, _ = CaracterizacionSocial.objects.get_or_create(persona=persona)
+            car.integrantes = integrantes_rukan
+            car.grupo_familiar = "Unipersonal" if integrantes_rukan == 1 else f"Nuclear ({integrantes_rukan} int.)"
+            car.hijos = grupo_fam
+            nota_rukan = f"[RUKAN] Estado: {estado_rukan}."
+            if nota_rukan not in (car.observaciones or ""):
+                car.observaciones = f"{(car.observaciones or '').strip()} {nota_rukan}".strip()
+            car.save()
+
+            post, _ = Postulacion.objects.get_or_create(persona=persona)
+            if programa_rukan:
+                post.programa = programa_rukan
+            post.estado = estado_rukan
+            post.save()
+
+            perfil = getattr(request.user, "perfil", None)
+            autor = (
+                (perfil.nombre_completo if perfil else "")
+                or request.user.get_full_name()
+                or request.user.username
+            )
+            Observacion.objects.create(
+                persona=persona,
+                texto=f"Ficha RUKAN sincronizada ({integrantes_rukan} integrantes · Estado: {estado_rukan}).",
+                autor=autor,
+            )
+
+        refrescada = _obtener_queryset_operativo().get(pk=persona.pk)
+        return Response(_serialize_socio_operativo(refrescada))
+
+
+def _llamar_gemini_texto(prompt: str) -> str:
+    if "test" in sys.argv and not getattr(settings, "ALLOW_GEMINI_TESTS", False):
+        return ""
+    api_key = get_gemini_api_key()
+    if not api_key:
+        return ""
+    model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip()
+    url = GEMINI_API_URL_TEMPLATE.format(model=model, api_key=api_key)
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.25, "maxOutputTokens": 900},
+    }
+    req = Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(req, timeout=8.0) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+            parts = (
+                raw.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])
+            )
+            return (parts[0].get("text") or "").strip()
+    except (HTTPError, URLError, TimeoutError, KeyError, IndexError, ValueError) as exc:
+        logger.warning("Fallback determinístico en asistente social IA: %s", exc)
+        return ""
+
+
+class AsistenteOperativoSocialAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        comite_id = request.data.get("comite_id")
+        modo = str(request.data.get("modo") or "diagnostico").strip()
+        segmento = str(request.data.get("segmento") or "todos").strip()
+        instruccion = str(request.data.get("instruccion_extra") or "").strip()
+
+        qs = _obtener_queryset_operativo().filter(comite__activo=True)
+        comite_obj = None
+        if comite_id and str(comite_id) != "__all__":
+            comite_obj = Comite.objects.filter(pk=comite_id).first()
+            if comite_obj:
+                qs = qs.filter(comite=comite_obj)
+
+        nomina = [_serialize_socio_operativo(p) for p in qs]
+        if segmento == "falta_ahorro":
+            filtrados = [s for s in nomina if s["falta_ahorro"] or s["sin_cuenta"]]
+            etiqueta_seg = "Familias con brecha de ahorro o cuenta bancaria pendiente"
+        elif segmento == "observados":
+            filtrados = [s for s in nomina if s["estado_general"] != Persona.ESTADO_APTA]
+            etiqueta_seg = "Familias observadas o con bloqueo activo"
+        elif segmento == "casos_especiales":
+            filtrados = [
+                s
+                for s in nomina
+                if s["persona_mayor"] or s["discapacidad"] or bool(s["etnia"].strip())
+            ]
+            etiqueta_seg = "Casos especiales (Adulto Mayor, Discapacidad o Pueblos Originarios)"
+        else:
+            filtrados = nomina
+            etiqueta_seg = "Nómina completa del comité"
+
+        nombre_comite = comite_obj.nombre if comite_obj else "Consolidado de Comités"
+        comuna_comite = (comite_obj.comuna if comite_obj and comite_obj.comuna else "Región de La Araucanía")
+        decreto_comite = comite_obj.decreto if comite_obj else "DS49"
+
+        total = len(nomina)
+        aptos = sum(1 for s in nomina if s["estado_general"] == "apta")
+        falta_aho = sum(1 for s in nomina if s["falta_ahorro"])
+        rsh_obs = sum(1 for s in nomina if s["rsh_observado"])
+        bloq = sum(1 for s in nomina if s["estado_general"] == "bloqueada")
+
+        muestra_ruts = [
+            f"- {s['nombre']} (RUT {s['rut']})"
+            + (f" · {', '.join(s['motivos_pendientes'][:2])}" if s["motivos_pendientes"] else "")
+            for s in filtrados[:25]
+        ]
+
+        prompt = (
+            f"Actúa como profesional del Área Social de la Entidad Patrocinante Plan Social en Chile. "
+            f"Redacta en español formal, sobrio, directo y sin clichés un documento de tipo '{modo}' "
+            f"para el comité '{nombre_comite}' ({decreto_comite}, comuna {comuna_comite}).\n"
+            f"Datos exactos (NO inventes cifras): Total familias={total}, Habilitadas={aptos}, "
+            f"Bloqueadas={bloq}, Con brecha de ahorro={falta_aho}, Con observación RSH={rsh_obs}. "
+            f"Segmento seleccionado: {etiqueta_seg} ({len(filtrados)} familias).\n"
+            f"{f'Instrucción específica del profesional: {instruccion}' if instruccion else ''}\n"
+            f"Muestra de familias del segmento:\n" + "\n".join(muestra_ruts[:15])
+        )
+
+        texto_ia = _llamar_gemini_texto(prompt)
+        fuente = "gemini" if texto_ia else "deterministico"
+
+        if not texto_ia:
+            if modo == "oficio":
+                titulo = f"Oficio Solicitud Gestión Habitacional · Comité {nombre_comite}"
+                texto_ia = (
+                    f"DE: ENTIDAD PATROCINANTE PLAN SOCIAL LIMITADA\n"
+                    f"A: SERVIU / SEREMI DE VIVIENDA Y URBANISMO ({comuna_comite.upper()})\n"
+                    f"MAT.: Remite antecedentes y solicita gestión respecto de {len(filtrados)} familias del Comité {nombre_comite} ({decreto_comite}).\n\n"
+                    f"Junto con saludar, mediante el presente oficio la Entidad Patrocinante Plan Social Limitada informa el estado operativo "
+                    f"del Comité {nombre_comite}, compuesto por un total de {total} familias ({aptos} habilitadas a la fecha), "
+                    f"presentando para revisión y pronunciamiento la nómina correspondiente al segmento: {etiqueta_seg} ({len(filtrados)} casos).\n\n"
+                    + (f"FUNDAMENTO ESPECÍFICO:\n{instruccion}\n\n" if instruccion else "")
+                    + "NÓMINA DE FAMILIAS INCLUIDAS:\n"
+                    + ("\n".join(muestra_ruts) if muestra_ruts else "Sin registros en este filtro.")
+                    + (f"\n(... y {len(filtrados) - 25} familias adicionales en anexo)." if len(filtrados) > 25 else "")
+                    + "\n\nSin otro particular, saluda atentamente,\nÁrea Social · Entidad Patrocinante Plan Social"
+                )
+            elif modo == "comunicado":
+                titulo = f"Comunicado a Familias · Comité {nombre_comite}"
+                texto_ia = (
+                    f"Estimadas vecinas y vecinos del Comité {nombre_comite}:\n\n"
+                    f"Desde el Área Social de Plan Social les informamos que estamos cerrando la revisión de antecedentes para la postulación ({decreto_comite}). "
+                    f"Actualmente contamos con {aptos} de {total} carpetas habilitadas.\n\n"
+                    f"Solicitamos especialmente a las {len(filtrados)} familias del grupo '{etiqueta_seg}' "
+                    f"{instruccion or 'regularizar sus antecedentes pendientes (libreta de ahorro, actualización RSH o documentación) a la brevedad para no retrasar el ingreso del comité.'}\n\n"
+                    f"Quedamos atentos por este canal para recibir sus comprobantes.\nEquipo Área Social · Plan Social"
+                )
+            else:
+                titulo = f"Diagnóstico Operativo · Comité {nombre_comite}"
+                pct_hab = round((aptos / total) * 100) if total > 0 else 0
+                texto_ia = (
+                    f"DIAGNÓSTICO OPERATIVO · {nombre_comite.upper()} ({decreto_comite})\n"
+                    f"• Cobertura habilitada: {aptos} de {total} familias ({pct_hab}%).\n"
+                    f"• Cuellos de botella activos: {falta_aho} con brecha de ahorro, {rsh_obs} con RSH observado (>40% o sin registro) y {bloq} con bloqueo crítico.\n"
+                    f"• Foco prioritario inmediato ({etiqueta_seg}): gestionar {len(filtrados)} casos "
+                    f"{f'({instruccion})' if instruccion else 'priorizando cierre de ahorro y subsanación documental antes del cierre de llamado'}."
+                )
+        else:
+            titulo = (
+                f"Oficio · {nombre_comite}"
+                if modo == "oficio"
+                else f"Comunicado · {nombre_comite}"
+                if modo == "comunicado"
+                else f"Diagnóstico Operativo · {nombre_comite}"
+            )
+
+        return Response(
+            {
+                "titulo": titulo,
+                "texto": texto_ia,
+                "fuente": fuente,
+                "destinatarios_count": len(filtrados),
+                "nomina_segmento": [
+                    {
+                        "rut": s["rut"],
+                        "nombre": s["nombre"],
+                        "telefono": s["telefono"],
+                        "motivos": ", ".join(s["motivos_pendientes"]) or "Habilitado",
+                    }
+                    for s in filtrados[:200]
+                ],
+            }
+        )

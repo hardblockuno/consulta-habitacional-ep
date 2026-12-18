@@ -41,6 +41,13 @@ from .views_proyectos_ejecucion import (
     PendienteProyectoEjecucionViewSet,
     ProyectoEnEjecucionViewSet,
 )
+from .views_area_social import (
+    AplicarRukanEnFichaAPIView,
+    AsistenteOperativoSocialAPIView,
+    ComiteOperativoAPIView,
+    CruzarRukanConComiteAPIView,
+    PersonaGestionRapidaAPIView,
+)
 
 router = DefaultRouter()
 router.register("comites", ComiteViewSet, basename="comites")
@@ -91,5 +98,31 @@ urlpatterns = [
         "admin/rukan-ahorro/conector-chrome/",
         DescargarConectorChromeRukanAPIView.as_view(),
         name="admin-rukan-conector-chrome",
+    ),
+    # Panel Operativo Unificado Área Social
+    path(
+        "area-social/comite-operativo/",
+        ComiteOperativoAPIView.as_view(),
+        name="area-social-comite-operativo",
+    ),
+    path(
+        "area-social/personas/<int:pk>/gestionar/",
+        PersonaGestionRapidaAPIView.as_view(),
+        name="area-social-persona-gestionar",
+    ),
+    path(
+        "area-social/cruzar-rukan/",
+        CruzarRukanConComiteAPIView.as_view(),
+        name="area-social-cruzar-rukan",
+    ),
+    path(
+        "area-social/aplicar-rukan/",
+        AplicarRukanEnFichaAPIView.as_view(),
+        name="area-social-aplicar-rukan",
+    ),
+    path(
+        "area-social/asistente-ia/",
+        AsistenteOperativoSocialAPIView.as_view(),
+        name="area-social-asistente-ia",
     ),
 ]

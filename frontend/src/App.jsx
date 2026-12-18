@@ -15,9 +15,7 @@ const Alertas = lazy(() => import("./pages/Alertas.jsx"));
 const AreaTecnica = lazy(() => import("./pages/AreaTecnica.jsx"));
 const BasesDatos = lazy(() => import("./pages/BasesDatos.jsx"));
 const DashboardCoordinacion = lazy(() => import("./pages/DashboardCoordinacion.jsx"));
-const ExtraerAhorro = lazy(() => import("./pages/ExtraerAhorro.jsx"));
-const ExtraerRukan = lazy(() => import("./pages/ExtraerRukan.jsx"));
-const OrganizacionDemanda = lazy(() => import("./pages/OrganizacionDemanda.jsx"));
+const AreaSocialOperativa = lazy(() => import("./pages/AreaSocialOperativa.jsx"));
 const PersonaDetail = lazy(() => import("./pages/PersonaDetail.jsx"));
 const Postventa = lazy(() => import("./pages/Postventa.jsx"));
 const Reportes = lazy(() => import("./pages/Reportes.jsx"));
@@ -66,14 +64,14 @@ export default function App() {
 
             {/* ÁREA SOCIAL (Habilitación social, comités, RSH, familias) */}
             <Route element={<ProtectedRoute allowedRoles={["social", "coordinador", "admin"]} />}>
-              <Route path="/demanda" element={<OrganizacionDemanda />} />
+              <Route path="/demanda" element={<AreaSocialOperativa />} />
               <Route path="/dashboard" element={<Navigate to="/demanda" replace />} />
               <Route path="/bases-datos" element={<BasesDatos />} />
               <Route path="/personas" element={<Navigate to="/bases-datos" replace />} />
               <Route path="/personas/:id" element={<PersonaDetail />} />
-              <Route path="/extraer-ahorro" element={<ExtraerAhorro />} />
-              <Route path="/extraer-rukan" element={<ExtraerRukan />} />
-              <Route path="/importar" element={<Navigate to="/bases-datos?tab=importar" replace />} />
+              <Route path="/extraer-ahorro" element={<Navigate to="/demanda?tab=ahorro" replace />} />
+              <Route path="/extraer-rukan" element={<Navigate to="/demanda?tab=rukan" replace />} />
+              <Route path="/importar" element={<Navigate to="/demanda?tab=importar" replace />} />
             </Route>
 
             {/* ÁREA TÉCNICA (Ingeniería, arquitectura, terrenos, DOM/SERVIU, postventa) */}
