@@ -50,6 +50,7 @@ from .views_area_social import (
     ExportarMetricasDocxAPIView,
     PersonaGestionRapidaAPIView,
 )
+from .views_matriz_proyectos import MatrizProyectosViewSet
 
 router = DefaultRouter()
 router.register("comites", ComiteViewSet, basename="comites")
@@ -65,6 +66,7 @@ router.register("admin/proyectos-ejecucion/hitos", HitoProyectoEjecucionViewSet,
 router.register("admin/proyectos-ejecucion/documentos", DocumentoProyectoEjecucionViewSet, basename="admin-proyectos-documentos")
 router.register("admin/proyectos-ejecucion/actividades", ActividadCalendarioProyectoViewSet, basename="admin-proyectos-actividades")
 router.register("admin/proyectos-ejecucion/pendientes", PendienteProyectoEjecucionViewSet, basename="admin-proyectos-pendientes")
+router.register("matriz-proyectos", MatrizProyectosViewSet, basename="matriz-proyectos")
 
 urlpatterns = [
     path("", include(router.urls)),

@@ -960,5 +960,89 @@ class PendienteProyectoEjecucion(TimeStampedModel):
         return f"{self.proyecto.nombre} · {self.titulo} ({self.get_estado_display()})"
 
 
+class SeguimientoProyectoMatriz(TimeStampedModel):
+    """
+    Matriz transversal de seguimiento de estado y fechas clave de proyectos
+    para observación colectiva de todo el equipo (solo editable por Admin).
+    """
+
+    ESTADO_PREPARACION = "preparacion"
+    ESTADO_POSTULACION = "postulacion"
+    ESTADO_EN_EJECUCION = "en_ejecucion"
+    ESTADO_RECEPCION = "recepcion"
+    ESTADO_POSTVENTA = "postventa"
+    ESTADO_FINALIZADO = "finalizado"
+    ESTADO_PAUSADO = "pausado"
+    ESTADO_CHOICES = [
+        (ESTADO_PREPARACION, "En preparación"),
+        (ESTADO_POSTULACION, "En postulación / Banco"),
+        (ESTADO_EN_EJECUCION, "En ejecución"),
+        (ESTADO_RECEPCION, "En recepción"),
+        (ESTADO_POSTVENTA, "En postventa"),
+        (ESTADO_FINALIZADO, "Finalizado"),
+        (ESTADO_PAUSADO, "Pausado"),
+    ]
+
+    DECRETO_CHOICES = [
+        ("DS49", "D.S. N° 49 (FSEV)"),
+        ("DS10", "D.S. N° 10 (Habitabilidad Rural)"),
+        ("DS19", "D.S. N° 19 (Integración Social)"),
+        ("DS01", "D.S. N° 1 (Sectores Medios)"),
+        ("DS27", "D.S. N° 27 (Mejoramiento)"),
+        ("OTRO", "Otro / Especial"),
+    ]
+
+    nombre = models.CharField(max_length=255, unique=True)
+    codigo = models.CharField(max_length=80, blank=True)
+    comuna = models.CharField(max_length=120, blank=True)
+    decreto = models.CharField(max_length=12, choices=DECRETO_CHOICES, default="DS49")
+    viviendas = models.PositiveIntegerField(default=0)
+    entidad_constructora = models.CharField(max_length=200, blank=True)
+    estado = models.CharField(
+        max_length=24,
+        choices=ESTADO_CHOICES,
+        default=ESTADO_PREPARACION,
+        db_index=True,
+    )
+
+    fecha_ingreso_banco = models.DateField(null=True, blank=True)
+    fecha_resolucion_seleccion = models.DateField(null=True, blank=True)
+    fecha_inicio_obra = models.DateField(null=True, blank=True)
+    fecha_vivienda_piloto = models.DateField(null=True, blank=True)
+    fecha_termino_estimada = models.DateField(null=True, blank=True)
+    fecha_termino_real = models.DateField(null=True, blank=True)
+    fecha_recepcion_dom = models.DateField(null=True, blank=True)
+    fecha_escrituracion = models.DateField(null=True, blank=True)
+    fecha_cierre_postventa = models.DateField(null=True, blank=True)
+
+    plazo_ejecucion_dias = models.PositiveIntegerField(default=630)
+    dias_prorroga = models.PositiveIntegerField(default=0)
+    avance_fisico_pct = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    observaciones = models.TextField(blank=True)
+
+    proyecto_ejecucion = models.ForeignKey(
+        ProyectoEnEjecucion,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="registros_matriz",
+    )
+    comite = models.ForeignKey(
+        Comite,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="registros_matriz",
+    )
+    orden = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["orden", "nombre"]
+
+    def __str__(self):
+        return f"{self.nombre} ({self.get_estado_display()})"
+
+
+
 
 

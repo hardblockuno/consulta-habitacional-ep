@@ -2,6 +2,7 @@ import {
   BarChart3,
   Bell,
   Building2,
+  CalendarRange,
   Coins,
   Database,
   HardHat,
@@ -68,6 +69,7 @@ function getNavSectionsForUser(user) {
       {
         title: "SEGUIMIENTO",
         items: [
+          { to: "/matriz-proyectos", label: "Matriz de Proyectos", icon: CalendarRange },
           { to: "/alertas", label: "Alertas", icon: Bell },
           { to: "/reportes", label: "Reportes", icon: BarChart3 },
         ],
@@ -106,6 +108,7 @@ function getNavSectionsForUser(user) {
       {
         title: "SEGUIMIENTO",
         items: [
+          { to: "/matriz-proyectos", label: "Matriz de Proyectos", icon: CalendarRange },
           { to: "/alertas", label: "Alertas", icon: Bell },
           { to: "/reportes", label: "Reportes", icon: BarChart3 },
         ],
@@ -131,6 +134,7 @@ function getNavSectionsForUser(user) {
       {
         title: "SEGUIMIENTO",
         items: [
+          { to: "/matriz-proyectos", label: "Matriz de Proyectos", icon: CalendarRange },
           { to: "/alertas", label: "Alertas Técnicas", icon: Bell },
         ],
       },
@@ -155,6 +159,7 @@ function getNavSectionsForUser(user) {
     {
       title: "SEGUIMIENTO",
       items: [
+        { to: "/matriz-proyectos", label: "Matriz de Proyectos", icon: CalendarRange },
         { to: "/alertas", label: "Alertas Sociales", icon: Bell },
       ],
     },

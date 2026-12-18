@@ -16,6 +16,7 @@ const AreaTecnica = lazy(() => import("./pages/AreaTecnica.jsx"));
 const BasesDatos = lazy(() => import("./pages/BasesDatos.jsx"));
 const DashboardCoordinacion = lazy(() => import("./pages/DashboardCoordinacion.jsx"));
 const AreaSocialOperativa = lazy(() => import("./pages/AreaSocialOperativa.jsx"));
+const MatrizProyectos = lazy(() => import("./pages/MatrizProyectos.jsx"));
 const PersonaDetail = lazy(() => import("./pages/PersonaDetail.jsx"));
 const Postventa = lazy(() => import("./pages/Postventa.jsx"));
 const Reportes = lazy(() => import("./pages/Reportes.jsx"));
@@ -86,6 +87,7 @@ export default function App() {
             </Route>
 
             {/* SEGUIMIENTO COMÚN */}
+            <Route path="/matriz-proyectos" element={<MatrizProyectos />} />
             <Route path="/alertas" element={<Alertas />} />
           </Route>
         </Route>
