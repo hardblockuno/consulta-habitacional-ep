@@ -115,6 +115,7 @@ def _serialize_socio_operativo(p: Persona) -> dict:
         "id": p.id,
         "comite_id": p.comite_id,
         "comite_nombre": p.comite.nombre if p.comite_id else "",
+        "comite_proyecto": p.comite.proyecto if p.comite_id else "",
         "comite_decreto": p.comite.decreto if p.comite_id else "DS49",
         "rut": p.rut,
         "nombre": p.nombre,
@@ -186,6 +187,7 @@ class ComiteOperativoAPIView(APIView):
                 {
                     "id": c.id,
                     "nombre": c.nombre,
+                    "proyecto": c.proyecto or "",
                     "comuna": c.comuna,
                     "decreto": c.decreto,
                     "decreto_display": c.get_decreto_display(),
@@ -197,22 +199,76 @@ class ComiteOperativoAPIView(APIView):
                 }
             )
 
+        # Agrupación de proyectos multi-comité (ej. Megaproyecto La Hacienda)
+        proyectos_map = {}
+        for item_c in comites_lista:
+            proy = (item_c["proyecto"] or "").strip()
+            if not proy:
+                continue
+            key_p = proy.lower()
+            if key_p not in proyectos_map:
+                proyectos_map[key_p] = {
+                    "nombre": proy,
+                    "comuna": item_c["comuna"],
+                    "decreto": item_c["decreto"],
+                    "total": 0,
+                    "aptos": 0,
+                    "observados": 0,
+                    "bloqueados": 0,
+                    "comites": [],
+                }
+            grp = proyectos_map[key_p]
+            grp["total"] += item_c["total"]
+            grp["aptos"] += item_c["aptos"]
+            grp["observados"] += item_c["observados"]
+            grp["bloqueados"] += item_c["bloqueados"]
+            grp["comites"].append(
+                {"id": item_c["id"], "nombre": item_c["nombre"], "total": item_c["total"]}
+            )
+
+        proyectos_lista = [
+            {
+                **g,
+                "habilitacion_pct": round((g["aptos"] / g["total"]) * 100) if g["total"] > 0 else 0,
+            }
+            for g in proyectos_map.values()
+        ]
+
         comite_activo = None
-        if comite_param and comite_param != "__all__":
+        proyecto_activo = None
+        if comite_param.startswith("proyecto:"):
+            proy_target = comite_param.split("proyecto:", 1)[1].strip()
+            proyecto_activo = proyectos_map.get(proy_target.lower())
+            if proyecto_activo:
+                ids_proy = {x["id"] for x in proyecto_activo["comites"]}
+                seleccion = [p for p in todas_personas if p.comite_id in ids_proy]
+            else:
+                seleccion = todas_personas
+        elif comite_param and comite_param != "__all__":
             if comite_param.isdigit():
                 comite_activo = comites_qs.filter(id=int(comite_param)).first()
             if not comite_activo:
                 comite_activo = comites_qs.filter(nombre__iexact=comite_param).first()
+            if not comite_activo and comite_param.lower() in proyectos_map:
+                proyecto_activo = proyectos_map[comite_param.lower()]
+                ids_proy = {x["id"] for x in proyecto_activo["comites"]}
+                seleccion = [p for p in todas_personas if p.comite_id in ids_proy]
 
-        if comite_activo:
+        if proyecto_activo:
+            pass
+        elif comite_activo:
             seleccion = por_comite.get(comite_activo.id, [])
         elif comite_param == "__all__" or not comites_lista:
             seleccion = todas_personas
         else:
-            # Si no se indicó parámetro y hay comités, seleccionar el primero con socios (o el primero)
-            primero = next((c for c in comites_lista if c["total"] > 0), comites_lista[0])
-            comite_activo = comites_qs.filter(id=primero["id"]).first()
-            seleccion = por_comite.get(primero["id"], [])
+            if proyectos_lista:
+                proyecto_activo = proyectos_lista[0]
+                ids_proy = {x["id"] for x in proyecto_activo["comites"]}
+                seleccion = [p for p in todas_personas if p.comite_id in ids_proy]
+            else:
+                primero = next((c for c in comites_lista if c["total"] > 0), comites_lista[0])
+                comite_activo = comites_qs.filter(id=primero["id"]).first()
+                seleccion = por_comite.get(primero["id"], [])
 
         nomina = [_serialize_socio_operativo(p) for p in seleccion]
         total = len(nomina)
@@ -241,6 +297,7 @@ class ComiteOperativoAPIView(APIView):
                     {
                         "id": comite_activo.id,
                         "nombre": comite_activo.nombre,
+                        "proyecto": comite_activo.proyecto or "",
                         "comuna": comite_activo.comuna,
                         "decreto": comite_activo.decreto,
                         "decreto_display": comite_activo.get_decreto_display(),
@@ -248,7 +305,9 @@ class ComiteOperativoAPIView(APIView):
                     if comite_activo
                     else None
                 ),
-                "es_consolidado": comite_activo is None,
+                "proyecto_activo": proyecto_activo,
+                "es_consolidado": comite_activo is None and proyecto_activo is None,
+                "proyectos": proyectos_lista,
                 "comites": comites_lista,
                 "embudo": {
                     "total": total,
@@ -601,7 +660,11 @@ class AsistenteOperativoSocialAPIView(APIView):
 
         qs = _obtener_queryset_operativo().filter(comite__activo=True)
         comite_obj = None
-        if comite_id and str(comite_id) != "__all__":
+        proy_nombre_ia = ""
+        if comite_id and str(comite_id).startswith("proyecto:"):
+            proy_nombre_ia = str(comite_id).split("proyecto:", 1)[1].strip()
+            qs = qs.filter(comite__proyecto__iexact=proy_nombre_ia)
+        elif comite_id and str(comite_id) != "__all__":
             comite_obj = Comite.objects.filter(pk=comite_id).first()
             if comite_obj:
                 qs = qs.filter(comite=comite_obj)
@@ -624,7 +687,13 @@ class AsistenteOperativoSocialAPIView(APIView):
             filtrados = nomina
             etiqueta_seg = "Nómina completa del comité"
 
-        nombre_comite = comite_obj.nombre if comite_obj else "Consolidado de Comités"
+        nombre_comite = (
+            f"Proyecto {proy_nombre_ia}"
+            if proy_nombre_ia
+            else comite_obj.nombre
+            if comite_obj
+            else "Consolidado de Comités"
+        )
         comuna_comite = (comite_obj.comuna if comite_obj and comite_obj.comuna else "Región de La Araucanía")
         decreto_comite = comite_obj.decreto if comite_obj else "DS49"
 

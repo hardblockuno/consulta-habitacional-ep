@@ -133,3 +133,92 @@ class AreaSocialOperativaAPITests(APITestCase):
         self.assertEqual(resp.data["destinatarios_count"], 1)
         self.assertIn("Pedro Soto", resp.data["texto"])
         self.assertIn("Solicitar exención de ahorro", resp.data["texto"])
+
+    def test_importar_proyecto_multicomite_por_columna_y_multiples_archivos(self):
+        import io
+        import pandas as pd
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        # 1. Planilla maestra con columna COMITÉ PROCEDENCIA (2 comités)
+        buf1 = io.BytesIO()
+        df1 = pd.DataFrame(
+            [
+                {"RUT": "17111222-3", "NOMBRE": "Ana Muñoz", "COMITÉ PROCEDENCIA": "Nuevo Mirador II", "AHORRO": 14},
+                {"RUT": "18222333-4", "NOMBRE": "Luis Pino", "COMITÉ PROCEDENCIA": "Jardines Rezagados", "AHORRO": 12},
+            ]
+        )
+        df1.to_excel(buf1, index=False)
+        buf1.seek(0)
+        f1 = SimpleUploadedFile("sabana_hacienda.xlsx", buf1.read())
+
+        r1 = self.client.post(
+            "/api/importar/excel/",
+            {
+                "archivo": f1,
+                "proyecto_nombre": "La Hacienda",
+                "comuna": "Loncoche",
+                "decreto": "DS49",
+                "usar_columna_comite": "1",
+            },
+            format="multipart",
+        )
+        self.assertEqual(r1.status_code, status.HTTP_201_CREATED)
+
+        # 2. Segunda planilla independiente para un 3er comité del mismo proyecto
+        buf2 = io.BytesIO()
+        df2 = pd.DataFrame(
+            [{"RUT": "19333444-5", "NOMBRE": "Rosa Jara", "AHORRO": 5}]
+        )
+        df2.to_excel(buf2, index=False)
+        buf2.seek(0)
+        f2 = SimpleUploadedFile("campamento_jire.xlsx", buf2.read())
+
+        r2 = self.client.post(
+            "/api/importar/excel/",
+            {
+                "archivo": f2,
+                "proyecto_nombre": "La Hacienda",
+                "comite_nombre": "Campamento Jiré",
+                "comuna": "Loncoche",
+                "decreto": "DS49",
+            },
+            format="multipart",
+        )
+        self.assertEqual(r2.status_code, status.HTTP_201_CREATED)
+
+        # 3. Consulta consolidada del Proyecto Multi-Comité
+        r_op = self.client.get("/api/area-social/comite-operativo/?comite=proyecto:La Hacienda")
+        self.assertEqual(r_op.status_code, status.HTTP_200_OK)
+        self.assertIsNotNone(r_op.data["proyecto_activo"])
+        self.assertEqual(r_op.data["proyecto_activo"]["nombre"], "La Hacienda")
+        self.assertEqual(len(r_op.data["proyecto_activo"]["comites"]), 3)
+        self.assertEqual(r_op.data["embudo"]["total"], 3)
+
+    def test_importar_excel_multiples_pestanas(self):
+        import io
+        import pandas as pd
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        buf = io.BytesIO()
+        with pd.ExcelWriter(buf) as writer:
+            pd.DataFrame([{"RUT": "20111222-3", "NOMBRE": "Socio Etapa 1"}]).to_excel(
+                writer, sheet_name="Etapa 1", index=False
+            )
+            pd.DataFrame([{"RUT": "21222333-4", "NOMBRE": "Socio Etapa 2"}]).to_excel(
+                writer, sheet_name="Etapa 2", index=False
+            )
+        buf.seek(0)
+        f = SimpleUploadedFile("multietapa.xlsx", buf.read())
+
+        resp = self.client.post(
+            "/api/importar/excel/",
+            {
+                "archivo": f,
+                "proyecto_nombre": "Megaproyecto Sur",
+                "todas_las_hojas": "1",
+            },
+            format="multipart",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(resp.data["creados"], 2)
+        self.assertEqual(Comite.objects.filter(proyecto="Megaproyecto Sur").count(), 2)

@@ -336,6 +336,15 @@ COLUMN_ALIASES = {
         "fechaexpiracionci",
         "venci",
     ],
+    "comite_fila": [
+        "comite",
+        "comiteprocedencia",
+        "comitedeprocedencia",
+        "comiteorigen",
+        "nombrecomite",
+        "agrupacion",
+        "organizacion",
+    ],
 }
 
 MAIN_PERSON_EXCLUDES = [
@@ -380,54 +389,78 @@ COLUMN_EXCLUDES = {
         "gfamiliar",
     ],
     "cedula_vencimiento": ["hijo", "hija", "carga", "dependiente", "conyuge", "pareja"],
+    "comite_fila": ["rut", "presidente", "fecha", "directiva"],
 }
 
 
-def importar_excel(
+def _resolver_comite_importacion(
     *,
-    importacion,
-    archivo_path,
-    comite_nombre="",
-    comuna="",
-    ahorro_minimo=Decimal("10"),
-    decreto="DS49",
+    nombre_comite,
+    comuna,
+    decreto_limpio,
+    origen,
+    proyecto_nombre,
+    cache_comites,
 ):
-    try:
-        excel = pd.ExcelFile(archivo_path)
-        sheet_names = excel.sheet_names
-        excel.close()
-    except Exception as exc:
-        raise ImportacionError(f"No se pudo leer el archivo Excel: {exc}") from exc
+    nombre_clean = (nombre_comite or "").strip() or "Comité General"
+    comuna_clean = (comuna or "").strip()
+    proy_clean = (proyecto_nombre or "").strip()
+    key = (nombre_clean.lower(), comuna_clean.lower())
+    if key in cache_comites:
+        return cache_comites[key]
 
-    hoja = seleccionar_hoja_base(sheet_names)
-    header_index = detectar_fila_encabezados(archivo_path, hoja)
-    if header_index is None:
-        raise ImportacionError("No se encontró una fila de encabezados con RUT/RUN y nombre.")
+    if comuna_clean:
+        comite = Comite.objects.filter(
+            nombre__iexact=nombre_clean, comuna__iexact=comuna_clean
+        ).first()
+    else:
+        comite = Comite.objects.filter(nombre__iexact=nombre_clean).first()
 
+    if not comite:
+        comite, _ = Comite.objects.get_or_create(
+            nombre=nombre_clean,
+            comuna=comuna_clean,
+            defaults={
+                "origen": origen,
+                "decreto": decreto_limpio,
+                "proyecto": proy_clean,
+            },
+        )
+    else:
+        campos_upd = []
+        if decreto_limpio and comite.decreto != decreto_limpio:
+            comite.decreto = decreto_limpio
+            campos_upd.append("decreto")
+        if proy_clean and comite.proyecto != proy_clean:
+            comite.proyecto = proy_clean
+            campos_upd.append("proyecto")
+        if campos_upd:
+            campos_upd.append("actualizado_en")
+            comite.save(update_fields=campos_upd)
+
+    cache_comites[key] = comite
+    return comite
+
+
+def _preparar_bloque_hoja(archivo_path, hoja, header_index, decreto_limpio):
     df = pd.read_excel(archivo_path, sheet_name=hoja, header=header_index)
     df = limpiar_dataframe(df)
     columnas = list(df.columns)
     mapa = construir_mapa_columnas(columnas)
 
-    decreto_limpio = (decreto or "DS49").strip().upper()
-
-    # Motor Híbrido con Aprendizaje Activo:
-    # 1. Evalúa si el motor determinista local ya puede resolver el 100% de forma autónoma (0 API calls)
     try:
         from .aprendizaje_motor import (
-            evaluar_necesidad_de_ia,
             destilar_y_guardar_lecciones_gemini,
+            evaluar_necesidad_de_ia,
         )
         from .gemini_excel_analyzer import analizar_esquema_con_gemini
 
-        necesita_ia, motivo = evaluar_necesidad_de_ia(columnas, mapa)
+        necesita_ia, _motivo = evaluar_necesidad_de_ia(columnas, mapa)
         if necesita_ia:
             muestra = df.head(3).to_dict(orient="records")
             mapeo_gemini = analizar_esquema_con_gemini(columnas, muestra, decreto=decreto_limpio)
             if mapeo_gemini:
-                # 2. Destilar y persistir lo aprendido para que el motor local lo recuerde siempre
                 destilar_y_guardar_lecciones_gemini(mapeo_gemini, columnas, mapa)
-
                 campos_clave = [
                     ("banco", "banco"),
                     ("numero_cuenta", "numero_cuenta"),
@@ -445,21 +478,62 @@ def importar_excel(
                         mapa[campo_local] = col_g
     except Exception:
         pass
+
     validar_columnas_minimas(mapa)
+    return df, columnas, mapa
 
-    nombre_comite = comite_nombre or deducir_nombre_comite(importacion.nombre_archivo, hoja)
-    comite, _ = Comite.objects.get_or_create(
-        nombre=nombre_comite,
-        comuna=comuna,
-        defaults={"origen": importacion.nombre_archivo, "decreto": decreto_limpio},
-    )
-    if decreto_limpio and comite.decreto != decreto_limpio:
-        comite.decreto = decreto_limpio
-        comite.save(update_fields=["decreto", "actualizado_en"])
 
-    importacion.hoja = hoja
+def importar_excel(
+    *,
+    importacion,
+    archivo_path,
+    comite_nombre="",
+    proyecto_nombre="",
+    comuna="",
+    ahorro_minimo=Decimal("10"),
+    decreto="DS49",
+    todas_las_hojas=False,
+    usar_columna_comite=False,
+):
+    try:
+        excel = pd.ExcelFile(archivo_path)
+        sheet_names = excel.sheet_names
+        excel.close()
+    except Exception as exc:
+        raise ImportacionError(f"No se pudo leer el archivo Excel: {exc}") from exc
+
+    decreto_limpio = (decreto or "DS49").strip().upper()
+    proyecto_limpio = (proyecto_nombre or "").strip()
+    cache_comites = {}
+    bloques = []
+
+    if todas_las_hojas and len(sheet_names) > 1:
+        for s in sheet_names:
+            h_idx = detectar_fila_encabezados(archivo_path, s)
+            if h_idx is None:
+                continue
+            try:
+                df_s, cols_s, mapa_s = _preparar_bloque_hoja(archivo_path, s, h_idx, decreto_limpio)
+            except ImportacionError:
+                continue
+            nom_base = comite_nombre or s.strip() or deducir_nombre_comite(importacion.nombre_archivo, s)
+            bloques.append((s, h_idx, df_s, cols_s, mapa_s, nom_base))
+        if not bloques:
+            raise ImportacionError("No se encontró ninguna hoja con encabezados RUT/RUN y nombre.")
+    else:
+        hoja = seleccionar_hoja_base(sheet_names)
+        header_index = detectar_fila_encabezados(archivo_path, hoja)
+        if header_index is None:
+            raise ImportacionError("No se encontró una fila de encabezados con RUT/RUN y nombre.")
+        df_s, cols_s, mapa_s = _preparar_bloque_hoja(archivo_path, hoja, header_index, decreto_limpio)
+        nom_base = comite_nombre or deducir_nombre_comite(importacion.nombre_archivo, hoja)
+        bloques.append((hoja, header_index, df_s, cols_s, mapa_s, nom_base))
+
+    hoja_resumen = ", ".join(b[0] for b in bloques)[:120]
+    total_filas_global = sum(len(b[2]) for b in bloques)
+    importacion.hoja = hoja_resumen
     importacion.decreto = decreto_limpio
-    importacion.total_filas = len(df)
+    importacion.total_filas = total_filas_global
     importacion.save(update_fields=["hoja", "decreto", "total_filas", "actualizado_en"])
 
     creados = 0
@@ -467,17 +541,18 @@ def importar_excel(
     omitidos = 0
     errores = []
 
-    # 1. Precarga en lote de personas existentes para máxima velocidad en Neon y Render
+    # 1. Precarga en lote de personas existentes en todas las hojas seleccionadas
     ruts_candidatos = []
-    col_rut = mapa.get("rut")
-    col_dv = mapa.get("dv")
-    for _, fila in df.iterrows():
-        r = normalizar_rut(
-            fila.get(col_rut) if col_rut else None,
-            fila.get(col_dv) if col_dv else None,
-        )
-        if r:
-            ruts_candidatos.append(r)
+    for _s, _h, df_b, _cols_b, mapa_b, _nom_b in bloques:
+        col_rut = mapa_b.get("rut")
+        col_dv = mapa_b.get("dv")
+        for _, fila in df_b.iterrows():
+            r = normalizar_rut(
+                fila.get(col_rut) if col_rut else None,
+                fila.get(col_dv) if col_dv else None,
+            )
+            if r:
+                ruts_candidatos.append(r)
 
     personas_existentes = {}
     if ruts_candidatos:
@@ -505,225 +580,254 @@ def importar_excel(
     documentos_update = []
 
     ahora = timezone.now()
+    ruts_procesados_lote = set()
 
-    for posicion, (_, fila) in enumerate(df.iterrows(), start=header_index + 2):
-        try:
-            desplazamiento = detectar_desplazamiento(fila, columnas, mapa)
-            def valor(campo):
-                col = mapa.get(campo)
-                return valor_columna(fila, columnas, col, desplazamiento) if col else None
+    for hoja_actual, header_index, df, columnas, mapa, nombre_comite_base in bloques:
+        comite_base = None
+        for posicion, (_, fila) in enumerate(df.iterrows(), start=header_index + 2):
+            try:
+                desplazamiento = detectar_desplazamiento(fila, columnas, mapa)
+                def valor(campo):
+                    col = mapa.get(campo)
+                    return valor_columna(fila, columnas, col, desplazamiento) if col else None
 
-            nombre = componer_nombre_persona(valor, mapa)
-            rut = normalizar_rut(valor("rut"), valor("dv"))
-            if not nombre or not rut:
-                omitidos += 1
-                continue
-            if normalizar_texto(nombre) in {"nombre", "basecomite"}:
-                omitidos += 1
-                continue
+                nombre = componer_nombre_persona(valor, mapa)
+                rut = normalizar_rut(valor("rut"), valor("dv"))
+                if not nombre or not rut:
+                    omitidos += 1
+                    continue
+                if normalizar_texto(nombre) in {"nombre", "basecomite"}:
+                    omitidos += 1
+                    continue
+                if rut in ruts_procesados_lote:
+                    omitidos += 1
+                    continue
+                ruts_procesados_lote.add(rut)
 
-            fecha_nac, edad = resolver_nacimiento_y_edad(valor("fecha_nacimiento"), valor("edad"), edad_minima=16)
-            datos = {
-                "nombre": nombre,
-                "rut": rut,
-                "comite": comite,
-                "correo": limpiar_string(valor("correo")),
-                "telefono": limpiar_string(valor("telefono")),
-                "direccion": limpiar_string(valor("direccion")),
-                "sexo": limpiar_string(valor("sexo")),
-                "estado_civil": limpiar_string(valor("estado_civil")),
-                "nacionalidad": limpiar_string(valor("nacionalidad")),
-                "etnia": limpiar_string(valor("etnia")),
-                "fecha_nacimiento": fecha_nac,
-                "edad": edad,
-                "persona_mayor": bool(edad is not None and edad >= 60),
-                "discapacidad": parse_booleano(valor("discapacidad")),
-                "neurodivergencia": parse_booleano(valor("neurodivergencia")),
-                "datos_originales": serializar_fila(fila),
-                "actualizado_en": ahora,
-            }
-
-            if rut in personas_existentes:
-                p = personas_existentes[rut]
-                for k, v in datos.items():
-                    setattr(p, k, v)
-                personas_update.append(p)
-                is_new = False
-                actualizados += 1
-            else:
-                p = Persona(**datos)
-                personas_create.append(p)
-                personas_existentes[rut] = p
-                is_new = True
-                creados += 1
-
-            # Caracterización Social
-            comuna_val = limpiar_string(valor("comuna"))
-            parentesco_val = limpiar_string(valor("parentesco"))
-            tipo_fam_val = limpiar_string(valor("tipo_familia"))
-            val_gf = valor("grupo_familiar")
-            val_int = valor("integrantes")
-            integrantes_val = parse_integrantes(val_int) or parse_integrantes(val_gf)
-            gf_val = limpiar_string(val_gf or val_int or (integrantes_val if integrantes_val is not None else ""))
-            hijos_val = extraer_hijos(fila)
-
-            if not is_new and hasattr(p, "caracterizacion_social") and p.caracterizacion_social:
-                cs = p.caracterizacion_social
-                cs.comuna = comuna_val
-                cs.parentesco = parentesco_val
-                cs.tipo_familia = tipo_fam_val
-                cs.grupo_familiar = gf_val
-                cs.integrantes = integrantes_val
-                cs.hijos = hijos_val
-                cs.actualizado_en = ahora
-                caracterizaciones_update.append(cs)
-            else:
-                cs = CaracterizacionSocial(
-                    persona=p, comuna=comuna_val, parentesco=parentesco_val,
-                    tipo_familia=tipo_fam_val, grupo_familiar=gf_val,
-                    integrantes=integrantes_val, hijos=hijos_val
-                )
-                caracterizaciones_create.append(cs)
-                p.caracterizacion_social = cs
-
-            # RSH
-            rsh_pct = parse_decimal(valor("rsh"))
-            if rsh_pct is not None and Decimal("0") < rsh_pct <= Decimal("1.0"):
-                rsh_pct = (rsh_pct * 100).quantize(Decimal("0.01"))
-            if not is_new and hasattr(p, "rsh") and p.rsh:
-                rsh_obj = p.rsh
-                rsh_obj.porcentaje = rsh_pct
-                rsh_obj.tramo = limpiar_string(valor("rsh"))
-                rsh_obj.es_preferente = bool(rsh_pct is not None and rsh_pct <= 40)
-                rsh_obj.actualizado_en = ahora
-                rsh_update.append(rsh_obj)
-            else:
-                rsh_obj = RSH(
-                    persona=p, porcentaje=rsh_pct, tramo=limpiar_string(valor("rsh")),
-                    es_preferente=bool(rsh_pct is not None and rsh_pct <= 40)
-                )
-                rsh_create.append(rsh_obj)
-                p.rsh = rsh_obj
-
-            # Ahorro
-            ahorro_monto = parse_decimal(valor("ahorro"))
-            if not is_new and hasattr(p, "ahorro") and p.ahorro:
-                a_obj = p.ahorro
-                a_obj.numero_cuenta = limpiar_string(valor("numero_cuenta"))
-                a_obj.banco = limpiar_string(valor("banco"))
-                a_obj.monto_actual = ahorro_monto
-                a_obj.ahorro_minimo = ahorro_minimo
-                a_obj.insuficiente = bool(ahorro_monto is not None and ahorro_monto < ahorro_minimo)
-                a_obj.actualizado_en = ahora
-                ahorro_update.append(a_obj)
-            else:
-                a_obj = Ahorro(
-                    persona=p, numero_cuenta=limpiar_string(valor("numero_cuenta")),
-                    banco=limpiar_string(valor("banco")), monto_actual=ahorro_monto,
-                    ahorro_minimo=ahorro_minimo,
-                    insuficiente=bool(ahorro_monto is not None and ahorro_monto < ahorro_minimo)
-                )
-                ahorro_create.append(a_obj)
-                p.ahorro = a_obj
-
-            # Postulación
-            minvu_c = parse_decimal(valor("minvu_conecta"))
-            if minvu_c is not None and Decimal("0") < minvu_c <= Decimal("1.0"):
-                minvu_c = (minvu_c * 100).quantize(Decimal("0.01"))
-            if not is_new and hasattr(p, "postulacion") and p.postulacion:
-                post_obj = p.postulacion
-                post_obj.minvu_conecta = minvu_c
-                post_obj.programa = decreto_limpio
-                post_obj.actualizado_en = ahora
-                postulacion_update.append(post_obj)
-            else:
-                post_obj = Postulacion(
-                    persona=p, minvu_conecta=minvu_c, estado="", programa=decreto_limpio
-                )
-                postulacion_create.append(post_obj)
-                p.postulacion = post_obj
-
-            # Documentos
-            f_venc = parse_fecha(valor("cedula_vencimiento"))
-            if f_venc:
-                est_doc = estado_documento_por_fecha(f_venc)
-                doc_existente = p.documentos.filter(tipo=Documento.TIPO_CEDULA).first() if not is_new and hasattr(p, "documentos") else None
-                if doc_existente:
-                    doc_existente.estado = est_doc
-                    doc_existente.fecha_vencimiento = f_venc
-                    doc_existente.observaciones = "Detectado desde importacion Excel."
-                    doc_existente.actualizado_en = ahora
-                    documentos_update.append(doc_existente)
+                comite_fila_txt = limpiar_string(valor("comite_fila")) if usar_columna_comite else ""
+                if comite_fila_txt and normalizar_texto(comite_fila_txt) not in {"no", "si", "ninguno", "-"}:
+                    comite_destino = _resolver_comite_importacion(
+                        nombre_comite=comite_fila_txt,
+                        comuna=comuna or limpiar_string(valor("comuna")),
+                        decreto_limpio=decreto_limpio,
+                        origen=importacion.nombre_archivo,
+                        proyecto_nombre=proyecto_limpio,
+                        cache_comites=cache_comites,
+                    )
                 else:
-                    documentos_create.append(Documento(
-                        persona=p, tipo=Documento.TIPO_CEDULA, estado=est_doc,
-                        fecha_vencimiento=f_venc, observaciones="Detectado desde importacion Excel."
-                    ))
+                    if comite_base is None:
+                        comite_base = _resolver_comite_importacion(
+                            nombre_comite=nombre_comite_base,
+                            comuna=comuna,
+                            decreto_limpio=decreto_limpio,
+                            origen=importacion.nombre_archivo,
+                            proyecto_nombre=proyecto_limpio,
+                            cache_comites=cache_comites,
+                        )
+                    comite_destino = comite_base
 
-            # Alertas en memoria
-            tiene_critica = False
-            tiene_prev = False
-            if f_venc:
-                dias = (f_venc - timezone.localdate()).days
-                if dias < 0:
-                    alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_DOCUMENTAL, severidad=Alerta.SEVERIDAD_CRITICA,
-                                                 titulo="Cédula vencida", detalle=f"Cédula vencida el {f_venc.isoformat()}.",
-                                                 impacta_estado=True, origen=ORIGEN_IMPORTACION))
-                    tiene_critica = True
-                elif dias <= 30:
-                    alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_DOCUMENTAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
-                                                 titulo="Cédula por vencer", detalle=f"Cédula vence el {f_venc.isoformat()}.",
-                                                 impacta_estado=True, origen=ORIGEN_IMPORTACION))
-                    tiene_prev = True
+                fecha_nac, edad = resolver_nacimiento_y_edad(valor("fecha_nacimiento"), valor("edad"), edad_minima=16)
+                datos = {
+                    "nombre": nombre,
+                    "rut": rut,
+                    "comite": comite_destino,
+                    "correo": limpiar_string(valor("correo")),
+                    "telefono": limpiar_string(valor("telefono")),
+                    "direccion": limpiar_string(valor("direccion")),
+                    "sexo": limpiar_string(valor("sexo")),
+                    "estado_civil": limpiar_string(valor("estado_civil")),
+                    "nacionalidad": limpiar_string(valor("nacionalidad")),
+                    "etnia": limpiar_string(valor("etnia")),
+                    "fecha_nacimiento": fecha_nac,
+                    "edad": edad,
+                    "persona_mayor": bool(edad is not None and edad >= 60),
+                    "discapacidad": parse_booleano(valor("discapacidad")),
+                    "neurodivergencia": parse_booleano(valor("neurodivergencia")),
+                    "datos_originales": serializar_fila(fila),
+                    "actualizado_en": ahora,
+                }
 
-            if p.discapacidad:
-                alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_DOCUMENTAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
-                                             titulo="Revisar respaldo discapacidad", detalle="Validar certificado o antecedente.",
-                                             impacta_estado=False, origen=ORIGEN_IMPORTACION))
-            if persona_tiene_etnia(p):
-                alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_DOCUMENTAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
-                                             titulo="Revisar certificado de acreditación indígena",
-                                             detalle="Revisar y confirmar certificado indígena.",
-                                             impacta_estado=False, origen=ORIGEN_IMPORTACION))
+                if rut in personas_existentes:
+                    p = personas_existentes[rut]
+                    for k, v in datos.items():
+                        setattr(p, k, v)
+                    personas_update.append(p)
+                    is_new = False
+                    actualizados += 1
+                else:
+                    p = Persona(**datos)
+                    personas_create.append(p)
+                    personas_existentes[rut] = p
+                    is_new = True
+                    creados += 1
 
-            es_uni = (integrantes_val == 1) or (gf_val in {"1", "1 persona", "unipersonal", "solo"})
-            if es_uni:
-                if decreto_limpio == "DS49":
-                    crit = criterios_excepcion_unipersonal(p)
-                    if crit:
-                        alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_SOCIAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
-                                                     titulo="Criterio de excepción unipersonal",
-                                                     detalle=f"Postulación unipersonal habilitada por excepción legal DS49: {', '.join(crit)}.",
-                                                     impacta_estado=False, origen=ORIGEN_IMPORTACION))
+                # Caracterización Social
+                comuna_val = limpiar_string(valor("comuna"))
+                parentesco_val = limpiar_string(valor("parentesco"))
+                tipo_fam_val = limpiar_string(valor("tipo_familia"))
+                val_gf = valor("grupo_familiar")
+                val_int = valor("integrantes")
+                integrantes_val = parse_integrantes(val_int) or parse_integrantes(val_gf)
+                gf_val = limpiar_string(val_gf or val_int or (integrantes_val if integrantes_val is not None else ""))
+                hijos_val = extraer_hijos(fila)
+
+                if not is_new and hasattr(p, "caracterizacion_social") and p.caracterizacion_social:
+                    cs = p.caracterizacion_social
+                    cs.comuna = comuna_val
+                    cs.parentesco = parentesco_val
+                    cs.tipo_familia = tipo_fam_val
+                    cs.grupo_familiar = gf_val
+                    cs.integrantes = integrantes_val
+                    cs.hijos = hijos_val
+                    cs.actualizado_en = ahora
+                    caracterizaciones_update.append(cs)
+                else:
+                    cs = CaracterizacionSocial(
+                        persona=p, comuna=comuna_val, parentesco=parentesco_val,
+                        tipo_familia=tipo_fam_val, grupo_familiar=gf_val,
+                        integrantes=integrantes_val, hijos=hijos_val
+                    )
+                    caracterizaciones_create.append(cs)
+                    p.caracterizacion_social = cs
+
+                # RSH
+                rsh_pct = parse_decimal(valor("rsh"))
+                if rsh_pct is not None and Decimal("0") < rsh_pct <= Decimal("1.0"):
+                    rsh_pct = (rsh_pct * 100).quantize(Decimal("0.01"))
+                if not is_new and hasattr(p, "rsh") and p.rsh:
+                    rsh_obj = p.rsh
+                    rsh_obj.porcentaje = rsh_pct
+                    rsh_obj.tramo = limpiar_string(valor("rsh"))
+                    rsh_obj.es_preferente = bool(rsh_pct is not None and rsh_pct <= 40)
+                    rsh_obj.actualizado_en = ahora
+                    rsh_update.append(rsh_obj)
+                else:
+                    rsh_obj = RSH(
+                        persona=p, porcentaje=rsh_pct, tramo=limpiar_string(valor("rsh")),
+                        es_preferente=bool(rsh_pct is not None and rsh_pct <= 40)
+                    )
+                    rsh_create.append(rsh_obj)
+                    p.rsh = rsh_obj
+
+                # Ahorro
+                ahorro_monto = parse_decimal(valor("ahorro"))
+                if not is_new and hasattr(p, "ahorro") and p.ahorro:
+                    a_obj = p.ahorro
+                    a_obj.numero_cuenta = limpiar_string(valor("numero_cuenta"))
+                    a_obj.banco = limpiar_string(valor("banco"))
+                    a_obj.monto_actual = ahorro_monto
+                    a_obj.ahorro_minimo = ahorro_minimo
+                    a_obj.insuficiente = bool(ahorro_monto is not None and ahorro_monto < ahorro_minimo)
+                    a_obj.actualizado_en = ahora
+                    ahorro_update.append(a_obj)
+                else:
+                    a_obj = Ahorro(
+                        persona=p, numero_cuenta=limpiar_string(valor("numero_cuenta")),
+                        banco=limpiar_string(valor("banco")), monto_actual=ahorro_monto,
+                        ahorro_minimo=ahorro_minimo,
+                        insuficiente=bool(ahorro_monto is not None and ahorro_monto < ahorro_minimo)
+                    )
+                    ahorro_create.append(a_obj)
+                    p.ahorro = a_obj
+
+                # Postulación
+                minvu_c = parse_decimal(valor("minvu_conecta"))
+                if minvu_c is not None and Decimal("0") < minvu_c <= Decimal("1.0"):
+                    minvu_c = (minvu_c * 100).quantize(Decimal("0.01"))
+                if not is_new and hasattr(p, "postulacion") and p.postulacion:
+                    post_obj = p.postulacion
+                    post_obj.minvu_conecta = minvu_c
+                    post_obj.programa = decreto_limpio
+                    post_obj.actualizado_en = ahora
+                    postulacion_update.append(post_obj)
+                else:
+                    post_obj = Postulacion(
+                        persona=p, minvu_conecta=minvu_c, estado="", programa=decreto_limpio
+                    )
+                    postulacion_create.append(post_obj)
+                    p.postulacion = post_obj
+
+                # Documentos
+                f_venc = parse_fecha(valor("cedula_vencimiento"))
+                if f_venc:
+                    est_doc = estado_documento_por_fecha(f_venc)
+                    doc_existente = p.documentos.filter(tipo=Documento.TIPO_CEDULA).first() if not is_new and hasattr(p, "documentos") else None
+                    if doc_existente:
+                        doc_existente.estado = est_doc
+                        doc_existente.fecha_vencimiento = f_venc
+                        doc_existente.observaciones = "Detectado desde importacion Excel."
+                        doc_existente.actualizado_en = ahora
+                        documentos_update.append(doc_existente)
                     else:
-                        alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_SOCIAL, severidad=Alerta.SEVERIDAD_CRITICA,
-                                                     titulo="Unipersonal sin excepción legal SERVIU",
-                                                     detalle="Postulante unipersonal menor de 60 años sin causal de excepción legal.",
+                        documentos_create.append(Documento(
+                            persona=p, tipo=Documento.TIPO_CEDULA, estado=est_doc,
+                            fecha_vencimiento=f_venc, observaciones="Detectado desde importacion Excel."
+                        ))
+
+                # Alertas en memoria
+                tiene_critica = False
+                tiene_prev = False
+                if f_venc:
+                    dias = (f_venc - timezone.localdate()).days
+                    if dias < 0:
+                        alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_DOCUMENTAL, severidad=Alerta.SEVERIDAD_CRITICA,
+                                                     titulo="Cédula vencida", detalle=f"Cédula vencida el {f_venc.isoformat()}.",
                                                      impacta_estado=True, origen=ORIGEN_IMPORTACION))
                         tiene_critica = True
-                else:
-                    alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_SOCIAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
-                                                 titulo=f"Postulación unipersonal ({decreto_limpio})",
-                                                 detalle="Postulante unipersonal.",
+                    elif dias <= 30:
+                        alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_DOCUMENTAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
+                                                     titulo="Cédula por vencer", detalle=f"Cédula vence el {f_venc.isoformat()}.",
+                                                     impacta_estado=True, origen=ORIGEN_IMPORTACION))
+                        tiene_prev = True
+
+                if p.discapacidad:
+                    alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_DOCUMENTAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
+                                                 titulo="Revisar respaldo discapacidad", detalle="Validar certificado o antecedente.",
+                                                 impacta_estado=False, origen=ORIGEN_IMPORTACION))
+                if persona_tiene_etnia(p):
+                    alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_DOCUMENTAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
+                                                 titulo="Revisar certificado de acreditación indígena",
+                                                 detalle="Revisar y confirmar certificado indígena.",
                                                  impacta_estado=False, origen=ORIGEN_IMPORTACION))
 
-            for hijo in hijos_val:
-                if not hijo.get("requiere_revision_documental"):
-                    continue
-                alertas_create.append(Alerta(
-                    persona=p, tipo=Alerta.TIPO_DOCUMENTAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
-                    titulo="Revisar hijo/a por mayoría de edad", detalle=detalle_revision_hijo(hijo),
-                    impacta_estado=False, origen=ORIGEN_IMPORTACION
-                ))
+                es_uni = (integrantes_val == 1) or (gf_val in {"1", "1 persona", "unipersonal", "solo"})
+                if es_uni:
+                    if decreto_limpio == "DS49":
+                        crit = criterios_excepcion_unipersonal(p)
+                        if crit:
+                            alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_SOCIAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
+                                                         titulo="Criterio de excepción unipersonal",
+                                                         detalle=f"Postulación unipersonal habilitada por excepción legal DS49: {', '.join(crit)}.",
+                                                         impacta_estado=False, origen=ORIGEN_IMPORTACION))
+                        else:
+                            alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_SOCIAL, severidad=Alerta.SEVERIDAD_CRITICA,
+                                                         titulo="Unipersonal sin excepción legal SERVIU",
+                                                         detalle="Postulante unipersonal menor de 60 años sin causal de excepción legal.",
+                                                         impacta_estado=True, origen=ORIGEN_IMPORTACION))
+                            tiene_critica = True
+                    else:
+                        alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_SOCIAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
+                                                     titulo=f"Postulación unipersonal ({decreto_limpio})",
+                                                     detalle="Postulante unipersonal.",
+                                                     impacta_estado=False, origen=ORIGEN_IMPORTACION))
 
-            p.estado_general = (
-                Persona.ESTADO_BLOQUEADA if tiene_critica else (Persona.ESTADO_OBSERVADA if tiene_prev else Persona.ESTADO_APTA)
-            )
+                for hijo in hijos_val:
+                    if not hijo.get("requiere_revision_documental"):
+                        continue
+                    alertas_create.append(Alerta(
+                        persona=p, tipo=Alerta.TIPO_DOCUMENTAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
+                        titulo="Revisar hijo/a por mayoría de edad", detalle=detalle_revision_hijo(hijo),
+                        impacta_estado=False, origen=ORIGEN_IMPORTACION
+                    ))
 
-        except Exception as exc:
-            errores.append({"fila": posicion, "error": str(exc)})
-            omitidos += 1
-            continue
+                p.estado_general = (
+                    Persona.ESTADO_BLOQUEADA if tiene_critica else (Persona.ESTADO_OBSERVADA if tiene_prev else Persona.ESTADO_APTA)
+                )
+
+            except Exception as exc:
+                errores.append({"fila": posicion, "hoja": hoja_actual, "error": str(exc)})
+                omitidos += 1
+                continue
 
     with transaction.atomic():
         if personas_create:
@@ -778,7 +882,7 @@ def importar_excel(
     importacion.errores = errores[:100]
     importacion.estado = (
         ImportacionExcel.ESTADO_COMPLETADA
-        if len(errores) < max(len(df), 1)
+        if len(errores) < max(total_filas_global, 1)
         else ImportacionExcel.ESTADO_ERROR
     )
     importacion.finalizado_en = timezone.now()

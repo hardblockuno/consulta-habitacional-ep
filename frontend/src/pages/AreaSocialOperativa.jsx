@@ -95,6 +95,7 @@ export default function AreaSocialOperativa() {
   const [busqueda, setBusqueda] = useState("");
   const busquedaDebounced = useDebounce(busqueda, 200);
   const [filtroSem, setFiltroSem] = useState("todos");
+  const [filtroSubComite, setFiltroSubComite] = useState("");
   const [copiadoId, setCopiadoId] = useState(null);
 
   // Drawer lateral de gestión rápida de socio
@@ -130,8 +131,12 @@ export default function AreaSocialOperativa() {
         params: targetComite ? { comite: targetComite } : {},
       });
       setData(res.data);
-      if (!targetComite && res.data?.comite_activo?.id) {
-        setComiteParam(String(res.data.comite_activo.id));
+      if (!targetComite) {
+        if (res.data?.proyecto_activo?.nombre) {
+          setComiteParam(`proyecto:${res.data.proyecto_activo.nombre}`);
+        } else if (res.data?.comite_activo?.id) {
+          setComiteParam(String(res.data.comite_activo.id));
+        }
       }
     } catch {
       setAviso({
@@ -162,6 +167,7 @@ export default function AreaSocialOperativa() {
 
   function cambiarComite(nextComite) {
     setComiteParam(nextComite);
+    setFiltroSubComite("");
     setDiagnosticoRapido("");
     const next = new URLSearchParams(searchParams);
     if (nextComite) next.set("comite", nextComite);
@@ -243,11 +249,14 @@ export default function AreaSocialOperativa() {
     rsh_preferente_pct: 0,
   };
   const comites = data?.comites || [];
+  const proyectos = data?.proyectos || [];
   const comiteActivo = data?.comite_activo;
+  const proyectoActivo = data?.proyecto_activo;
 
   const nominaFiltrada = useMemo(() => {
     const q = busquedaDebounced.trim().toLowerCase();
     return nomina.filter((s) => {
+      if (filtroSubComite && String(s.comite_id) !== String(filtroSubComite)) return false;
       if (filtroSem === "aptos" && s.estado_general !== "apta") return false;
       if (filtroSem === "falta_ahorro" && !s.falta_ahorro) return false;
       if (filtroSem === "sin_cuenta" && !s.sin_cuenta) return false;
@@ -266,12 +275,13 @@ export default function AreaSocialOperativa() {
       return (
         s.nombre.toLowerCase().includes(q) ||
         s.rut.toLowerCase().includes(q) ||
+        (s.comite_nombre || "").toLowerCase().includes(q) ||
         (s.telefono || "").toLowerCase().includes(q) ||
         (s.ahorro_cuenta || "").toLowerCase().includes(q) ||
         (s.motivos_pendientes || []).some((m) => m.toLowerCase().includes(q))
       );
     });
-  }, [nomina, filtroSem, busquedaDebounced]);
+  }, [nomina, filtroSubComite, filtroSem, busquedaDebounced]);
 
   function exportarNominaCsv() {
     const headers = [
@@ -447,8 +457,11 @@ export default function AreaSocialOperativa() {
     if (e) e.preventDefault();
     setGenerandoIa(true);
     try {
+      const targetIa = proyectoActivo
+        ? `proyecto:${proyectoActivo.nombre}`
+        : comiteActivo?.id || "__all__";
       const res = await api.post("/area-social/asistente-ia/", {
-        comite_id: comiteActivo?.id || "__all__",
+        comite_id: targetIa,
         modo: modoIa,
         segmento: segmentoIa,
         instruccion_extra: instruccionIa,
@@ -464,8 +477,11 @@ export default function AreaSocialOperativa() {
   async function handleGenerarDiagnosticoRapido() {
     setCargandoDiag(true);
     try {
+      const targetIa = proyectoActivo
+        ? `proyecto:${proyectoActivo.nombre}`
+        : comiteActivo?.id || "__all__";
       const res = await api.post("/area-social/asistente-ia/", {
-        comite_id: comiteActivo?.id || "__all__",
+        comite_id: targetIa,
         modo: "diagnostico",
         segmento: "observados",
       });
@@ -534,10 +550,19 @@ export default function AreaSocialOperativa() {
           <div>
             <div className="flex items-center gap-2 text-[11px] font-medium tracking-wider uppercase text-zinc-500">
               <span>SIGEP · Área Social</span>
+              {proyectoActivo && (
+                <>
+                  <span className="text-zinc-300">·</span>
+                  <span className="font-mono text-zinc-700">
+                    Proyecto Multi-Comité ({proyectoActivo.comites?.length || 0} comités)
+                  </span>
+                </>
+              )}
               {comiteActivo && (
                 <>
                   <span className="text-zinc-300">·</span>
                   <span className="font-mono text-zinc-700">
+                    {comiteActivo.proyecto ? `${comiteActivo.proyecto} · ` : ""}
                     {comiteActivo.decreto}
                     {comiteActivo.comuna ? ` · ${comiteActivo.comuna}` : ""}
                   </span>
@@ -545,7 +570,11 @@ export default function AreaSocialOperativa() {
               )}
             </div>
             <h1 className="mt-0.5 text-xl font-semibold tracking-tight text-zinc-900">
-              {comiteActivo ? comiteActivo.nombre : "Gestión Operativa de Comités"}
+              {proyectoActivo
+                ? `Proyecto ${proyectoActivo.nombre}`
+                : comiteActivo
+                  ? comiteActivo.nombre
+                  : "Gestión Operativa de Comités"}
             </h1>
           </div>
 
@@ -553,16 +582,37 @@ export default function AreaSocialOperativa() {
             <div className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 shadow-2xs">
               <Building2 size={14} className="text-zinc-500" />
               <select
-                value={comiteParam || (comiteActivo ? String(comiteActivo.id) : "__all__")}
+                value={
+                  comiteParam ||
+                  (proyectoActivo
+                    ? `proyecto:${proyectoActivo.nombre}`
+                    : comiteActivo
+                      ? String(comiteActivo.id)
+                      : "__all__")
+                }
                 onChange={(e) => cambiarComite(e.target.value)}
-                className="bg-transparent text-[13px] font-medium text-zinc-900 focus:outline-none cursor-pointer max-w-[240px]"
+                className="bg-transparent text-[13px] font-medium text-zinc-900 focus:outline-none cursor-pointer max-w-[260px]"
               >
-                <option value="__all__">Consolidado General ({comites.reduce((a, c) => a + c.total, 0)})</option>
-                {comites.map((c) => (
-                  <option key={c.id} value={String(c.id)}>
-                    {c.nombre} ({c.total})
-                  </option>
-                ))}
+                <option value="__all__">
+                  Consolidado General ({comites.reduce((a, c) => a + c.total, 0)})
+                </option>
+                {proyectos.length > 0 && (
+                  <optgroup label="Proyectos Multi-Comité">
+                    {proyectos.map((pr) => (
+                      <option key={`proy_${pr.nombre}`} value={`proyecto:${pr.nombre}`}>
+                        Proyecto: {pr.nombre} ({pr.total} · {pr.comites.length} comités)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="Comités">
+                  {comites.map((c) => (
+                    <option key={c.id} value={String(c.id)}>
+                      {c.proyecto ? `[${c.proyecto}] ` : ""}
+                      {c.nombre} ({c.total})
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
 
@@ -575,7 +625,7 @@ export default function AreaSocialOperativa() {
               className="inline-flex items-center gap-1.5 rounded-md bg-zinc-900 px-3.5 py-1.5 text-[13px] font-medium text-white hover:bg-zinc-800 shadow-2xs transition-colors cursor-pointer"
             >
               <Plus size={14} />
-              Crear / Importar Comité
+              {proyectoActivo ? "Sumar planilla al proyecto" : "Crear / Importar"}
             </button>
           </div>
         </div>
@@ -639,6 +689,54 @@ export default function AreaSocialOperativa() {
             className="text-zinc-400 hover:text-zinc-700 cursor-pointer"
           >
             <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Franja de sub-comités cuando se visualiza un Proyecto Multi-Comité */}
+      {tab !== "importar" && proyectoActivo?.comites?.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200/80 bg-white px-3.5 py-2 shadow-2xs text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-medium text-zinc-500 mr-1">
+              Comités integrantes:
+            </span>
+            <button
+              type="button"
+              onClick={() => setFiltroSubComite("")}
+              className={`rounded-md border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer ${
+                !filtroSubComite
+                  ? "border-zinc-900 bg-zinc-900 text-white"
+                  : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100"
+              }`}
+            >
+              Todos ({proyectoActivo.total})
+            </button>
+            {proyectoActivo.comites.map((sc) => (
+              <button
+                key={sc.id}
+                type="button"
+                onClick={() =>
+                  setFiltroSubComite((prev) => (prev === String(sc.id) ? "" : String(sc.id)))
+                }
+                className={`rounded-md border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer ${
+                  filtroSubComite === String(sc.id)
+                    ? "border-zinc-900 bg-zinc-900 text-white"
+                    : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100"
+                }`}
+              >
+                {sc.nombre} ({sc.total})
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSubTabImportar("excel");
+              cambiarTab("importar");
+            }}
+            className="text-[11px] font-medium text-zinc-700 hover:text-zinc-900 underline cursor-pointer"
+          >
+            + Agregar otro comité / planilla a {proyectoActivo.nombre}
           </button>
         </div>
       )}
@@ -1000,7 +1098,14 @@ export default function AreaSocialOperativa() {
                               </td>
                               <td className="px-3.5 py-2.5">
                                 <div className="font-medium text-zinc-900">{s.nombre}</div>
-                                <div className="font-mono text-[11px] text-zinc-500">{s.rut}</div>
+                                <div className="flex items-center gap-1.5 font-mono text-[11px] text-zinc-500">
+                                  <span>{s.rut}</span>
+                                  {(proyectoActivo || !comiteActivo) && s.comite_nombre && (
+                                    <span className="rounded bg-zinc-100 px-1.5 py-0.2 font-sans text-[10px] text-zinc-600">
+                                      {s.comite_nombre}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td
                                 className="px-3.5 py-2.5 whitespace-nowrap"
@@ -1470,9 +1575,10 @@ export default function AreaSocialOperativa() {
 
               {subTabImportar === "excel" ? (
                 <Importar
-                  onVerPadron={(nombreCom) => {
-                    cargarPanel(nombreCom || comiteParam);
-                    if (nombreCom) cambiarComite(nombreCom);
+                  initialProyecto={proyectoActivo?.nombre || comiteActivo?.proyecto || ""}
+                  onVerPadron={(destino) => {
+                    cargarPanel(destino || comiteParam);
+                    if (destino) cambiarComite(destino);
                     cambiarTab("embudo");
                   }}
                 />

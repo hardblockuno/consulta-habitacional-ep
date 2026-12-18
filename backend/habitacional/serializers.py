@@ -36,6 +36,7 @@ class ComiteSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "nombre",
+            "proyecto",
             "comuna",
             "region",
             "origen",

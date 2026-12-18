@@ -202,14 +202,28 @@ class ImportarExcelAPIView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+        todas_las_hojas = str(request.data.get("todas_las_hojas") or "").strip().lower() in {
+            "1",
+            "true",
+            "si",
+            "yes",
+        }
+        usar_columna_comite = str(
+            request.data.get("usar_columna_comite") or ""
+        ).strip().lower() in {"1", "true", "si", "yes"}
+        proyecto_nombre = str(request.data.get("proyecto_nombre") or "").strip()
+
         try:
             resultado = importar_excel(
                 importacion=importacion,
                 archivo_path=importacion.archivo.path,
                 comite_nombre=request.data.get("comite_nombre", "").strip(),
+                proyecto_nombre=proyecto_nombre,
                 comuna=request.data.get("comuna", "").strip(),
                 ahorro_minimo=ahorro_minimo,
                 decreto=decreto,
+                todas_las_hojas=todas_las_hojas,
+                usar_columna_comite=usar_columna_comite,
             )
         except ImportacionError as exc:
             importacion.estado = ImportacionExcel.ESTADO_ERROR

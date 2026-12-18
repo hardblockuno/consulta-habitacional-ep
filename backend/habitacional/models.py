@@ -28,6 +28,7 @@ class Comite(TimeStampedModel):
     ]
 
     nombre = models.CharField(max_length=255)
+    proyecto = models.CharField(max_length=255, blank=True, default="", db_index=True)
     comuna = models.CharField(max_length=120, blank=True)
     region = models.CharField(max_length=120, blank=True, default="La Araucania")
     origen = models.CharField(max_length=255, blank=True)
