@@ -35,9 +35,16 @@ export default function Login() {
       const target = from && from !== "/login" ? from : getHomeRouteForRole(usuario.rol, usuario.es_admin);
       navigate(target, { replace: true });
     } catch (err) {
-      const msg =
-        err.response?.data?.detail ||
-        "No fue posible iniciar sesión. Verifica tus credenciales.";
+      const status = err.response?.status;
+      let msg = err.response?.data?.detail;
+      if (!msg) {
+        if (!err.response || status >= 500 || status === 429) {
+          msg =
+            "El servidor en la nube está iniciando o temporalmente no disponible. Reintenta en unos segundos.";
+        } else {
+          msg = "No fue posible iniciar sesión. Verifica tus credenciales.";
+        }
+      }
       setError(msg);
     } finally {
       setLoading(false);
