@@ -2421,6 +2421,12 @@ def parse_entero(valor):
 
 
 def parse_integrantes(valor):
+    if (
+        valor is None
+        or (isinstance(valor, float) and (math.isnan(valor) or math.isinf(valor)))
+        or pd.isna(valor)
+    ):
+        return None
     if isinstance(valor, numbers.Real) and not isinstance(valor, bool):
         return integrantes_validos(int(valor))
     texto = limpiar_string(valor)
@@ -2592,6 +2598,12 @@ def parse_fecha(valor, *, modo_anio_2="default"):
 
 
 def parse_fecha_excel_serial(valor):
+    if (
+        valor is None
+        or (isinstance(valor, float) and (math.isnan(valor) or math.isinf(valor)))
+        or pd.isna(valor)
+    ):
+        return None
     serial = int(valor)
     if serial <= 15000 or serial >= 60000:
         return None

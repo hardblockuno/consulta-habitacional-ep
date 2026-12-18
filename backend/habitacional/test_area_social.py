@@ -281,3 +281,47 @@ class AreaSocialOperativaAPITests(APITestCase):
         self.assertEqual(mejor["nuevos_en_planilla"], 1)
         self.assertEqual(mejor["ahorro_subio"], 2)
         self.assertEqual(mejor["rsh_cambio"], 1)
+
+    def test_importar_excel_con_nan_en_grupo_familiar_y_rut_pendiente(self):
+        import io
+        import pandas as pd
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        buf = io.BytesIO()
+        pd.DataFrame(
+            [
+                {
+                    "COMITÉ PROCEDENCIA": "LLAIMA",
+                    "NOMBRE ": "Daniela Acuña",
+                    "RUT": "18.643.757-8",
+                    "FECHA NAC": None,
+                    "N° GRUPO FAM": None,
+                },
+                {
+                    "COMITÉ PROCEDENCIA": "VILLA LAS FLORES",
+                    "NOMBRE ": "Angélica Huenten",
+                    "RUT": "18.283.896-9",
+                    "FECHA NAC": "31-02-1992",
+                    "N° GRUPO FAM": 4,
+                },
+                {
+                    "COMITÉ PROCEDENCIA": "LLAIMA 2",
+                    "NOMBRE ": "Carolina Aguilera",
+                    "RUT": "pendiente",
+                    "FECHA NAC": None,
+                    "N° GRUPO FAM": None,
+                },
+            ]
+        ).to_excel(buf, index=False)
+        buf.seek(0)
+        f = SimpleUploadedFile("mixta.xlsx", buf.read())
+
+        resp = self.client.post(
+            "/api/importar/excel/",
+            {"archivo": f, "usar_columna_comite": "1", "proyecto_nombre": "Lautaro"},
+            format="multipart",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(resp.data["creados"], 2)
+        self.assertEqual(resp.data["omitidos"], 1)
+        self.assertEqual(resp.data["errores"], [])
