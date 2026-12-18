@@ -222,3 +222,31 @@ class AreaSocialOperativaAPITests(APITestCase):
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
         self.assertEqual(resp.data["creados"], 2)
         self.assertEqual(Comite.objects.filter(proyecto="Megaproyecto Sur").count(), 2)
+
+    def test_importar_excel_storage_remoto_sin_path_absoluto(self):
+        import io
+        from unittest.mock import patch
+        import pandas as pd
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.db.models.fields.files import FieldFile
+
+        buf = io.BytesIO()
+        pd.DataFrame([{"RUT": "22333444-5", "NOMBRE": "Carla Remota"}]).to_excel(buf, index=False)
+        buf.seek(0)
+        f = SimpleUploadedFile("remoto.xlsx", buf.read())
+
+        with patch.object(
+            FieldFile,
+            "path",
+            new_callable=property,
+            fget=lambda self: (_ for _ in ()).throw(
+                NotImplementedError("This backend doesn't support absolute paths.")
+            ),
+        ):
+            resp = self.client.post(
+                "/api/importar/excel/",
+                {"archivo": f, "comite_nombre": "Comité Nube"},
+                format="multipart",
+            )
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(resp.data["creados"], 1)

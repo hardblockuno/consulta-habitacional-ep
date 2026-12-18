@@ -1,4 +1,7 @@
 import logging
+import os
+import tempfile
+from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
 
 from django.contrib.auth import authenticate
@@ -53,6 +56,52 @@ from .services.rukan_ai import (
     extraer_rukan_con_ia,
     rukan_ai_status,
 )
+
+
+@contextmanager
+def _archivo_local_temporal(field_file, uploaded_file=None):
+    """Devuelve una ruta local legible por pandas, compatible con disco local y Cloudinary/S3."""
+    try:
+        local_path = field_file.path
+        if local_path and os.path.exists(local_path):
+            yield local_path
+            return
+    except (NotImplementedError, AttributeError, ValueError):
+        pass
+
+    nombre = getattr(field_file, "name", "") or getattr(uploaded_file, "name", "") or "planilla.xlsx"
+    _, ext = os.path.splitext(nombre)
+    ext = ext if ext.lower() in {".xlsx", ".xls"} else ".xlsx"
+
+    tmp = tempfile.NamedTemporaryFile(suffix=ext, delete=False)
+    tmp_path = tmp.name
+    try:
+        if uploaded_file is not None:
+            try:
+                uploaded_file.seek(0)
+            except Exception:
+                pass
+            for chunk in uploaded_file.chunks() if hasattr(uploaded_file, "chunks") else [uploaded_file.read()]:
+                tmp.write(chunk)
+        else:
+            with field_file.open("rb") as src:
+                while True:
+                    bloque = src.read(65536)
+                    if not bloque:
+                        break
+                    tmp.write(bloque)
+        tmp.close()
+        yield tmp_path
+    finally:
+        try:
+            tmp.close()
+        except Exception:
+            pass
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
 
 
 class ComiteViewSet(viewsets.ModelViewSet):
@@ -214,17 +263,18 @@ class ImportarExcelAPIView(APIView):
         proyecto_nombre = str(request.data.get("proyecto_nombre") or "").strip()
 
         try:
-            resultado = importar_excel(
-                importacion=importacion,
-                archivo_path=importacion.archivo.path,
-                comite_nombre=request.data.get("comite_nombre", "").strip(),
-                proyecto_nombre=proyecto_nombre,
-                comuna=request.data.get("comuna", "").strip(),
-                ahorro_minimo=ahorro_minimo,
-                decreto=decreto,
-                todas_las_hojas=todas_las_hojas,
-                usar_columna_comite=usar_columna_comite,
-            )
+            with _archivo_local_temporal(importacion.archivo, archivo) as archivo_path:
+                resultado = importar_excel(
+                    importacion=importacion,
+                    archivo_path=archivo_path,
+                    comite_nombre=request.data.get("comite_nombre", "").strip(),
+                    proyecto_nombre=proyecto_nombre,
+                    comuna=request.data.get("comuna", "").strip(),
+                    ahorro_minimo=ahorro_minimo,
+                    decreto=decreto,
+                    todas_las_hojas=todas_las_hojas,
+                    usar_columna_comite=usar_columna_comite,
+                )
         except ImportacionError as exc:
             importacion.estado = ImportacionExcel.ESTADO_ERROR
             importacion.errores = [{"fila": None, "error": str(exc)}]
@@ -277,11 +327,12 @@ class ImportarObservacionesExcelAPIView(APIView):
             )
 
         try:
-            resultado = importar_observaciones_excel(
-                importacion=importacion,
-                archivo_path=importacion.archivo.path,
-                comite_nombre=request.data.get("comite_nombre", "").strip(),
-            )
+            with _archivo_local_temporal(importacion.archivo, archivo) as archivo_path:
+                resultado = importar_observaciones_excel(
+                    importacion=importacion,
+                    archivo_path=archivo_path,
+                    comite_nombre=request.data.get("comite_nombre", "").strip(),
+                )
         except ImportacionError as exc:
             importacion.estado = ImportacionExcel.ESTADO_ERROR
             importacion.errores = [{"fila": None, "error": str(exc)}]
