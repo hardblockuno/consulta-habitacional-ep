@@ -10,6 +10,7 @@ from .views import (
     ExtraerAhorroNominaAPIView,
     ImportarExcelAPIView,
     ImportarObservacionesExcelAPIView,
+    PreanalizarExcelAPIView,
     LoginAPIView,
     LogoutAPIView,
     PerfilAPIView,
@@ -80,6 +81,7 @@ urlpatterns = [
     path("ahorro/nomina/", ExtraerAhorroNominaAPIView.as_view(), name="ahorro-nomina"),
     # Importaciones y OCR
     path("importar/excel/", ImportarExcelAPIView.as_view(), name="importar-excel"),
+    path("importar/preanalizar/", PreanalizarExcelAPIView.as_view(), name="importar-preanalizar"),
     path(
         "importar/observaciones/",
         ImportarObservacionesExcelAPIView.as_view(),

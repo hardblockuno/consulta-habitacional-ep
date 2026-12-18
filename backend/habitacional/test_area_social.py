@@ -250,3 +250,34 @@ class AreaSocialOperativaAPITests(APITestCase):
             )
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
         self.assertEqual(resp.data["creados"], 1)
+
+    def test_preanalizar_detecta_comite_por_rut_y_nombre_y_cambios(self):
+        import io
+        import pandas as pd
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        buf = io.BytesIO()
+        pd.DataFrame(
+            [
+                {"RUT": "15.111.222-3", "NOMBRE": "María González", "AHORRO": 20.0, "RSH": 40},
+                {"RUT": "16.222.333-4", "NOMBRE": "Pedro Soto", "AHORRO": 12.0, "RSH": 40},
+                {"RUT": "23.444.555-6", "NOMBRE": "Socio Nuevo", "AHORRO": 10.0, "RSH": 40},
+            ]
+        ).to_excel(buf, index=False)
+        buf.seek(0)
+        f = SimpleUploadedFile("actualizacion_sin_nombre.xlsx", buf.read())
+
+        resp = self.client.post(
+            "/api/importar/preanalizar/",
+            {"archivo": f},
+            format="multipart",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        mejor = resp.data["mejor_coincidencia"]
+        self.assertIsNotNone(mejor)
+        self.assertEqual(mejor["comite_nombre"], "Comité Esperanza Sur")
+        self.assertEqual(mejor["coincidencias_rut"], 2)
+        self.assertEqual(mejor["coincidencias_nombre"], 2)
+        self.assertEqual(mejor["nuevos_en_planilla"], 1)
+        self.assertEqual(mejor["ahorro_subio"], 2)
+        self.assertEqual(mejor["rsh_cambio"], 1)

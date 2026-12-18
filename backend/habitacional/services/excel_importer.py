@@ -890,6 +890,193 @@ def importar_excel(
     return importacion
 
 
+def preanalizar_excel(
+    *,
+    archivo_path,
+    nombre_archivo="",
+    decreto="DS49",
+    todas_las_hojas=False,
+):
+    """
+    Analiza una planilla Excel sin guardar cambios en la base de datos:
+    - Detecta coincidencias por RUT y nombre contra los comités existentes en SIGEP.
+    - Calcula altas, actualizaciones de ahorro/RSH, ausentes en la planilla nueva
+      y advierte si la nómina parece más antigua que la vigente.
+    """
+    try:
+        excel = pd.ExcelFile(archivo_path)
+        sheet_names = excel.sheet_names
+        excel.close()
+    except Exception as exc:
+        raise ImportacionError(f"No se pudo leer el archivo Excel: {exc}") from exc
+
+    decreto_limpio = (decreto or "DS49").strip().upper()
+    bloques = []
+    if todas_las_hojas and len(sheet_names) > 1:
+        for s in sheet_names:
+            h_idx = detectar_fila_encabezados(archivo_path, s)
+            if h_idx is None:
+                continue
+            try:
+                df_s, cols_s, mapa_s = _preparar_bloque_hoja(archivo_path, s, h_idx, decreto_limpio)
+                bloques.append((s, df_s, cols_s, mapa_s))
+            except ImportacionError:
+                continue
+    else:
+        hoja = seleccionar_hoja_base(sheet_names)
+        h_idx = detectar_fila_encabezados(archivo_path, hoja)
+        if h_idx is None:
+            raise ImportacionError("No se encontró una fila de encabezados con RUT/RUN y nombre.")
+        df_s, cols_s, mapa_s = _preparar_bloque_hoja(archivo_path, hoja, h_idx, decreto_limpio)
+        bloques.append((hoja, df_s, cols_s, mapa_s))
+
+    registros = []
+    ruts_vistos = set()
+    for _hoja, df_b, cols_b, mapa_b in bloques:
+        for _, fila in df_b.iterrows():
+            desp = detectar_desplazamiento(fila, cols_b, mapa_b)
+            def val(campo):
+                col = mapa_b.get(campo)
+                return valor_columna(fila, cols_b, col, desp) if col else None
+
+            nombre = componer_nombre_persona(val, mapa_b)
+            rut = normalizar_rut(val("rut"), val("dv"))
+            if not nombre or not rut or rut in ruts_vistos:
+                continue
+            if normalizar_texto(nombre) in {"nombre", "basecomite"}:
+                continue
+            ruts_vistos.add(rut)
+            rsh_val = parse_decimal(val("rsh"))
+            if rsh_val is not None and Decimal("0") < rsh_val <= Decimal("1.0"):
+                rsh_val = (rsh_val * 100).quantize(Decimal("0.01"))
+            aho_val = parse_decimal(val("ahorro"))
+            registros.append(
+                {
+                    "rut": rut,
+                    "nombre": nombre,
+                    "nombre_norm": normalizar_texto(nombre),
+                    "ahorro": float(aho_val) if aho_val is not None else None,
+                    "rsh": float(rsh_val) if rsh_val is not None else None,
+                }
+            )
+
+    total_registros = len(registros)
+    if total_registros == 0:
+        raise ImportacionError("La planilla no contiene filas válidas con RUT y Nombre.")
+
+    ruts_lista = [r["rut"] for r in registros]
+    nombres_norm_lista = {r["nombre_norm"] for r in registros if r["nombre_norm"]}
+
+    # Cruce exacto por RUT y respaldo por nombre normalizado
+    existentes_por_rut = {
+        p.rut: p
+        for p in Persona.objects.filter(rut__in=ruts_lista).select_related("comite", "ahorro", "rsh")
+    }
+    existentes_por_nombre = {}
+    if len(existentes_por_rut) < total_registros and nombres_norm_lista:
+        for p in Persona.objects.select_related("comite", "ahorro", "rsh").all():
+            nn = normalizar_texto(p.nombre)
+            if nn in nombres_norm_lista and nn not in existentes_por_nombre:
+                existentes_por_nombre[nn] = p
+
+    comite_stats = {}
+    for reg in registros:
+        p = existentes_por_rut.get(reg["rut"])
+        match_tipo = "rut"
+        if not p:
+            p = existentes_por_nombre.get(reg["nombre_norm"])
+            match_tipo = "nombre" if p else ""
+        if not p or not p.comite_id:
+            continue
+
+        cid = p.comite_id
+        if cid not in comite_stats:
+            comite_stats[cid] = {
+                "comite_id": cid,
+                "comite_nombre": p.comite.nombre,
+                "proyecto": p.comite.proyecto or "",
+                "coincidencias_rut": 0,
+                "coincidencias_nombre": 0,
+                "ruts_coincidentes": set(),
+                "ahorro_subio": 0,
+                "ahorro_bajo": 0,
+                "rsh_cambio": 0,
+            }
+        st = comite_stats[cid]
+        if match_tipo == "rut":
+            st["coincidencias_rut"] += 1
+            st["ruts_coincidentes"].add(p.rut)
+            if normalizar_texto(p.nombre) == reg["nombre_norm"]:
+                st["coincidencias_nombre"] += 1
+        else:
+            st["coincidencias_nombre"] += 1
+
+        aho_db = float(p.ahorro.monto_actual) if (hasattr(p, "ahorro") and p.ahorro and p.ahorro.monto_actual is not None) else None
+        if reg["ahorro"] is not None and aho_db is not None:
+            if reg["ahorro"] > aho_db + 0.01:
+                st["ahorro_subio"] += 1
+            elif reg["ahorro"] + 0.01 < aho_db:
+                st["ahorro_bajo"] += 1
+
+        rsh_db = float(p.rsh.porcentaje) if (hasattr(p, "rsh") and p.rsh and p.rsh.porcentaje is not None) else None
+        if reg["rsh"] is not None and rsh_db is not None and abs(reg["rsh"] - rsh_db) > 0.01:
+            st["rsh_cambio"] += 1
+
+    candidatos = []
+    for cid, st in comite_stats.items():
+        total_comite_db = Persona.objects.filter(comite_id=cid).count()
+        total_coinc = st["coincidencias_rut"] + (
+            0 if st["coincidencias_rut"] > 0 else st["coincidencias_nombre"]
+        )
+        pct_archivo = round((total_coinc / total_registros) * 100)
+        ausentes_db = max(0, total_comite_db - len(st["ruts_coincidentes"]))
+        candidatos.append(
+            {
+                "comite_id": cid,
+                "comite_nombre": st["comite_nombre"],
+                "proyecto": st["proyecto"],
+                "total_actual_db": total_comite_db,
+                "coincidencias_rut": st["coincidencias_rut"],
+                "coincidencias_nombre": st["coincidencias_nombre"],
+                "porcentaje_coincidencia": min(100, pct_archivo),
+                "nuevos_en_planilla": max(0, total_registros - len(st["ruts_coincidentes"])),
+                "ausentes_en_planilla": ausentes_db,
+                "ahorro_subio": st["ahorro_subio"],
+                "ahorro_bajo": st["ahorro_bajo"],
+                "rsh_cambio": st["rsh_cambio"],
+            }
+        )
+
+    candidatos.sort(key=lambda c: (c["coincidencias_rut"], c["coincidencias_nombre"]), reverse=True)
+    mejor = candidatos[0] if candidatos else None
+
+    alerta_version = ""
+    if mejor and mejor["ahorro_bajo"] > mejor["ahorro_subio"] and mejor["ahorro_bajo"] >= 3:
+        alerta_version = (
+            f"Posible nómina más antigua: {mejor['ahorro_bajo']} socios presentan menor ahorro "
+            f"que el saldo actualmente guardado en SIGEP (vs. {mejor['ahorro_subio']} que subieron)."
+        )
+
+    resumen = (
+        f"Coincidencia del {mejor['porcentaje_coincidencia']}% con \"{mejor['comite_nombre']}\" "
+        f"({mejor['coincidencias_rut']} RUTs y {mejor['coincidencias_nombre']} nombres): "
+        f"{mejor['nuevos_en_planilla']} nuevos, {mejor['ausentes_en_planilla']} ausentes en la planilla, "
+        f"{mejor['ahorro_subio']} subieron ahorro y {mejor['rsh_cambio']} cambiaron RSH."
+        if mejor
+        else f"Sin coincidencias previas en SIGEP ({total_registros} socios nuevos listos para crear comité)."
+    )
+
+    return {
+        "archivo": nombre_archivo,
+        "hojas": [b[0] for b in bloques],
+        "total_filas_validas": total_registros,
+        "mejor_coincidencia": mejor,
+        "candidatos": candidatos[:5],
+        "alerta_version": alerta_version,
+        "resumen": resumen,
+    }
+
+
 def importar_observaciones_excel(
     *,
     importacion,

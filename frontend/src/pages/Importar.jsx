@@ -48,6 +48,8 @@ export default function Importar({ onVerPadron, initialProyecto = "" }) {
   const [todasLasHojas, setTodasLasHojas] = useState(false);
 
   const [loading, setLoading] = useState(false);
+  const [preanalizando, setPreanalizando] = useState(false);
+  const [preanalisisMap, setPreanalisisMap] = useState({}); // { itemId: resultado }
   const [progresoTexto, setProgresoTexto] = useState("");
   const [resumenLote, setResumenLote] = useState(null);
   const [error, setError] = useState("");
@@ -265,8 +267,33 @@ export default function Importar({ onVerPadron, initialProyecto = "" }) {
     setTimeout(() => setCopiado(false), 2500);
   }
 
+  async function handlePreanalizarCola() {
+    if (colaArchivos.length === 0) return;
+    setPreanalizando(true);
+    setError("");
+    const nuevoMapa = {};
+    try {
+      for (const item of colaArchivos) {
+        const fd = new FormData();
+        fd.append("archivo", item.file);
+        fd.append("decreto", decreto);
+        fd.append("todas_las_hojas", todasLasHojas ? "1" : "0");
+        const res = await api.post("/importar/preanalizar/", fd, { timeout: 120000 });
+        nuevoMapa[item.id] = res.data;
+      }
+      setPreanalisisMap(nuevoMapa);
+    } catch (err) {
+      setError(
+        err.response?.data?.detail || "No se pudo completar el pre-análisis comparativo."
+      );
+    } finally {
+      setPreanalizando(false);
+    }
+  }
+
   function handleReset() {
     setColaArchivos([]);
+    setPreanalisisMap({});
     setResumenLote(null);
     setError("");
   }
@@ -470,51 +497,92 @@ export default function Importar({ onVerPadron, initialProyecto = "" }) {
                   </button>
                 </div>
                 <div className="divide-y divide-zinc-100">
-                  {colaArchivos.map((item) => (
+                  {colaArchivos.map((item) => {
+                    const pre = preanalisisMap[item.id];
+                    const mejor = pre?.mejor_coincidencia;
+                    return (
                     <div
                       key={item.id}
-                      className="flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between bg-white"
+                      className="px-3.5 py-2.5 bg-white space-y-2"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <FileSpreadsheet size={16} className="text-emerald-700 shrink-0" />
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-medium text-zinc-900">
-                            {item.file.name}
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <FileSpreadsheet size={16} className="text-emerald-700 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-medium text-zinc-900">
+                              {item.file.name}
+                            </div>
+                            <div className="font-mono text-[10px] text-zinc-400">
+                              {(item.file.size / 1024).toFixed(1)} KB
+                              {pre ? ` · ${pre.total_filas_validas} socios válidos` : ""}
+                            </div>
                           </div>
-                          <div className="font-mono text-[10px] text-zinc-400">
-                            {(item.file.size / 1024).toFixed(1)} KB
-                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          {(modo === "proyecto" || colaArchivos.length > 1) && (
+                            <input
+                              type="text"
+                              value={item.comiteNombre}
+                              onChange={(e) =>
+                                setColaArchivos((prev) =>
+                                  prev.map((x) =>
+                                    x.id === item.id ? { ...x, comiteNombre: e.target.value } : x
+                                  )
+                                )
+                              }
+                              placeholder="Nombre comité base de este archivo"
+                              className="w-52 rounded border border-zinc-200 px-2.5 py-1 text-xs text-zinc-800"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setColaArchivos((prev) => prev.filter((x) => x.id !== item.id))
+                            }
+                            className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                          </button>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        {(modo === "proyecto" || colaArchivos.length > 1) && (
-                          <input
-                            type="text"
-                            value={item.comiteNombre}
-                            onChange={(e) =>
-                              setColaArchivos((prev) =>
-                                prev.map((x) =>
-                                  x.id === item.id ? { ...x, comiteNombre: e.target.value } : x
-                                )
-                              )
-                            }
-                            placeholder="Nombre comité base de este archivo"
-                            className="w-52 rounded border border-zinc-200 px-2.5 py-1 text-xs text-zinc-800"
-                          />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setColaArchivos((prev) => prev.filter((x) => x.id !== item.id))
-                          }
-                          className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-rose-600 cursor-pointer"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
+                      {pre && (
+                        <div className="rounded-md border border-zinc-200/80 bg-zinc-50/70 px-3 py-2 text-[11px] space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-medium text-zinc-800">{pre.resumen}</span>
+                            {mejor && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (modo === "individual" && colaArchivos.length === 1) {
+                                    setComiteIndividual(mejor.comite_nombre);
+                                  } else {
+                                    setColaArchivos((prev) =>
+                                      prev.map((x) =>
+                                        x.id === item.id
+                                          ? { ...x, comiteNombre: mejor.comite_nombre }
+                                          : x
+                                      )
+                                    );
+                                  }
+                                }}
+                                className="shrink-0 rounded border border-zinc-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-zinc-900 hover:bg-zinc-100 cursor-pointer"
+                              >
+                                Vincular a &ldquo;{mejor.comite_nombre}&rdquo;
+                              </button>
+                            )}
+                          </div>
+                          {pre.alerta_version && (
+                            <div className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-900">
+                              {pre.alerta_version}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               </div>
             )}
@@ -525,22 +593,33 @@ export default function Importar({ onVerPadron, initialProyecto = "" }) {
               </div>
             )}
 
-            <div className="flex items-center justify-between pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div className="text-xs text-zinc-500">
                 {loading && progresoTexto ? progresoTexto : ""}
               </div>
-              <button
-                type="submit"
-                disabled={loading || colaArchivos.length === 0}
-                className="inline-flex items-center gap-2 rounded-md bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
-              >
-                {loading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-                {loading
-                  ? "Procesando..."
-                  : colaArchivos.length > 1
-                    ? `Importar ${colaArchivos.length} planillas`
-                    : "Importar planilla"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePreanalizarCola}
+                  disabled={loading || preanalizando || colaArchivos.length === 0}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 cursor-pointer"
+                >
+                  {preanalizando && <Loader2 size={13} className="animate-spin" />}
+                  {preanalizando ? "Analizando..." : "Pre-analizar coincidencias"}
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading || colaArchivos.length === 0}
+                  className="inline-flex items-center gap-2 rounded-md bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
+                >
+                  {loading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                  {loading
+                    ? "Procesando..."
+                    : colaArchivos.length > 1
+                      ? `Importar ${colaArchivos.length} planillas`
+                      : "Importar planilla"}
+                </button>
+              </div>
             </div>
           </form>
         </div>

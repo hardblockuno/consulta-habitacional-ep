@@ -48,6 +48,7 @@ from .services.excel_importer import (
     ImportacionError,
     importar_excel,
     importar_observaciones_excel,
+    preanalizar_excel,
 )
 from .services.rukan_ai import (
     RukanAIConfigurationError,
@@ -301,6 +302,45 @@ class ImportarExcelAPIView(APIView):
 
         serializer = ImportacionExcelSerializer(resultado)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class PreanalizarExcelAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [parsers.MultiPartParser, parsers.FormParser]
+
+    def post(self, request):
+        archivo = request.FILES.get("archivo")
+        if not archivo:
+            return Response(
+                {"detail": "Debes adjuntar un archivo Excel en el campo 'archivo'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        decreto = str(request.data.get("decreto") or "DS49").strip().upper()
+        todas_las_hojas = str(request.data.get("todas_las_hojas") or "").strip().lower() in {
+            "1",
+            "true",
+            "si",
+            "yes",
+        }
+
+        try:
+            with _archivo_local_temporal(archivo, archivo) as archivo_path:
+                resultado = preanalizar_excel(
+                    archivo_path=archivo_path,
+                    nombre_archivo=archivo.name,
+                    decreto=decreto,
+                    todas_las_hojas=todas_las_hojas,
+                )
+            return Response(resultado, status=status.HTTP_200_OK)
+        except ImportacionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            logger.exception("Error preanalizando Excel %s: %s", archivo.name, exc)
+            return Response(
+                {"detail": f"No se pudo pre-analizar la planilla: {str(exc)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
 
 class ImportarObservacionesExcelAPIView(APIView):
