@@ -408,3 +408,40 @@ class AreaSocialOperativaAPITests(APITestCase):
         self.assertTrue(c3["es_unipersonal"])
         self.assertIn("Calidad indígena / pueblo originario", c3["criterios_excepcion"])
         self.assertNotEqual(c3["estado_general"], Persona.ESTADO_BLOQUEADA)
+
+    def test_metricas_sociales_y_exportacion_docx(self):
+        import base64
+        import io
+        from PIL import Image
+
+        r_op = self.client.get(f"/api/area-social/comite-operativo/?comite={self.comite.id}")
+        self.assertEqual(r_op.status_code, status.HTTP_200_OK)
+        self.assertIn("metricas", r_op.data)
+        metricas = r_op.data["metricas"]
+        self.assertEqual(metricas["kpis"]["total_familias"], 2)
+        self.assertEqual(metricas["kpis"]["aptos"], 1)
+        self.assertEqual(metricas["kpis"]["bloqueados"], 1)
+        self.assertEqual(metricas["kpis"]["ahorro_total_uf"], 19.5)
+        self.assertTrue(len(metricas["analisis_texto"]) > 20)
+
+        # Generar un PNG mínimo válido para probar el embebido en .docx
+        img_buf = io.BytesIO()
+        Image.new("RGB", (40, 20), color=(16, 185, 129)).save(img_buf, format="PNG")
+        b64_png = "data:image/png;base64," + base64.b64encode(img_buf.getvalue()).decode("ascii")
+
+        r_docx = self.client.post(
+            "/api/area-social/exportar-metricas-docx/",
+            {
+                "comite": str(self.comite.id),
+                "charts": {"habilitacion": b64_png, "rsh": b64_png},
+                "notas_adicionales": "Acuerdo de asamblea Ecobarrio.",
+            },
+            format="json",
+        )
+        self.assertEqual(r_docx.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            r_docx["Content-Type"],
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        self.assertTrue(r_docx.content.startswith(b"PK"))
+        self.assertGreater(len(r_docx.content), 5000)

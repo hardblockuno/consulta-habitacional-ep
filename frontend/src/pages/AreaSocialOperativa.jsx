@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Building2,
   Check,
   Copy,
@@ -23,6 +24,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client.js";
+import AreaSocialMetricas from "../components/AreaSocialMetricas.jsx";
 import GestionComites from "../components/GestionComites.jsx";
 import { useDebounce } from "../hooks/useDebounce.js";
 import Importar from "./Importar.jsx";
@@ -124,12 +126,13 @@ export default function AreaSocialOperativa() {
   // Sub-modo en pestaña Importar / Comités
   const [subTabImportar, setSubTabImportar] = useState("excel");
 
-  const cargarPanel = useCallback(async (targetComite) => {
+  const cargarPanel = useCallback(async (targetComite, targetSubcomite = "") => {
     setLoading(true);
     try {
-      const res = await api.get("/area-social/comite-operativo/", {
-        params: targetComite ? { comite: targetComite } : {},
-      });
+      const params = {};
+      if (targetComite) params.comite = targetComite;
+      if (targetSubcomite) params.subcomite = targetSubcomite;
+      const res = await api.get("/area-social/comite-operativo/", { params });
       setData(res.data);
       if (!targetComite) {
         if (res.data?.proyecto_activo?.nombre) {
@@ -149,8 +152,8 @@ export default function AreaSocialOperativa() {
   }, []);
 
   useEffect(() => {
-    cargarPanel(comiteParam);
-  }, [comiteParam, cargarPanel]);
+    cargarPanel(comiteParam, filtroSubComite);
+  }, [comiteParam, filtroSubComite, cargarPanel]);
 
   useEffect(() => {
     const t = searchParams.get("tab");
@@ -641,6 +644,7 @@ export default function AreaSocialOperativa() {
         >
           {[
             { id: "embudo", label: "Embudo y Semáforo", icon: Layers },
+            { id: "metricas", label: "Métricas y Presentación", icon: BarChart3 },
             { id: "nomina", label: "Nómina Operativa", count: embudo.total, icon: Users },
             { id: "ahorro", label: "Ahorro y Certificación", count: embudo.falta_ahorro, icon: PiggyBank },
             { id: "rukan", label: "Cruce RUKAN PDF", icon: ScanLine },
@@ -1009,6 +1013,16 @@ export default function AreaSocialOperativa() {
                 </>
               )}
             </div>
+          )}
+
+          {/* PESTAÑA 1B: MÉTRICAS Y PRESENTACIÓN EJECUTIVA */}
+          {tab === "metricas" && (
+            <AreaSocialMetricas
+              metricas={data?.metricas}
+              comiteParam={comiteParam}
+              subcomiteId={filtroSubComite}
+              onIrANomina={irANominaConFiltro}
+            />
           )}
 
           {/* PESTAÑA 2: NÓMINA OPERATIVA */}

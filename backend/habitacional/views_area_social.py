@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Prefetch
+from django.http import HttpResponse
 from rest_framework import parsers, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -23,6 +24,10 @@ from .models import (
     Persona,
     Postulacion,
     RSH,
+)
+from .services.area_social_metricas import (
+    calcular_metricas_sociales,
+    generar_informe_metricas_docx,
 )
 from .services.excel_importer import (
     calcular_reglas_normativas,
@@ -162,6 +167,7 @@ def _serialize_socio_operativo(p: Persona) -> dict:
         "correo": p.correo or "",
         "direccion": p.direccion or "",
         "edad": p.edad,
+        "sexo": p.sexo or "",
         "persona_mayor": p.persona_mayor,
         "discapacidad": p.discapacidad,
         "neurodivergencia": p.neurodivergencia,
@@ -317,6 +323,37 @@ class ComiteOperativoAPIView(APIView):
                 seleccion = por_comite.get(primero["id"], [])
 
         nomina = [_serialize_socio_operativo(p) for p in seleccion]
+
+        subcomite_id = (request.query_params.get("subcomite") or "").strip()
+        nomina_metricas = (
+            [s for s in nomina if str(s["comite_id"]) == subcomite_id]
+            if subcomite_id.isdigit()
+            else nomina
+        )
+        if proyecto_activo:
+            titulo_ctx = proyecto_activo["nombre"]
+            subtitulo_ctx = f"{proyecto_activo['comuna']} · {proyecto_activo['decreto']}"
+            if subcomite_id.isdigit():
+                sc_match = next(
+                    (c for c in proyecto_activo["comites"] if str(c["id"]) == subcomite_id),
+                    None,
+                )
+                if sc_match:
+                    titulo_ctx = f"{proyecto_activo['nombre']} · {sc_match['nombre']}"
+        elif comite_activo:
+            titulo_ctx = comite_activo.nombre
+            subtitulo_ctx = f"{comite_activo.comuna} · {comite_activo.get_decreto_display()}"
+        else:
+            titulo_ctx = "Consolidado General"
+            subtitulo_ctx = f"{len(comites_lista)} comités activos"
+
+        metricas = calcular_metricas_sociales(
+            nomina_metricas,
+            titulo_contexto=titulo_ctx,
+            subtitulo_contexto=subtitulo_ctx,
+            comites_resumen=comites_lista,
+        )
+
         total = len(nomina)
         aptos = sum(1 for s in nomina if s["estado_general"] == Persona.ESTADO_APTA)
         observados = sum(1 for s in nomina if s["estado_general"] == Persona.ESTADO_OBSERVADA)
@@ -374,6 +411,7 @@ class ComiteOperativoAPIView(APIView):
                     "ahorro_promedio_uf": ahorro_prom,
                     "rsh_preferente_pct": round((rsh_pref_count / total) * 100) if total > 0 else 0,
                 },
+                "metricas": metricas,
                 "nomina": nomina[:600],
                 "nomina_truncada": total > 600,
             }
@@ -863,3 +901,81 @@ class AsistenteOperativoSocialAPIView(APIView):
                 ],
             }
         )
+
+
+class ExportarMetricasDocxAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        comite_param = str(request.data.get("comite") or "").strip()
+        subcomite_id = str(request.data.get("subcomite") or "").strip()
+        charts_png = request.data.get("charts") or {}
+        notas_adicionales = str(request.data.get("notas_adicionales") or "")
+
+        comites_qs = Comite.objects.filter(activo=True).order_by("nombre")
+        todas_personas = list(_obtener_queryset_operativo().filter(comite__activo=True))
+        por_comite = {}
+        for p in todas_personas:
+            por_comite.setdefault(p.comite_id, []).append(p)
+
+        comites_lista = [
+            {
+                "id": c.id,
+                "nombre": c.nombre,
+                "proyecto": c.proyecto or "",
+                "comuna": c.comuna,
+                "decreto": c.decreto,
+                "decreto_display": c.get_decreto_display(),
+                "total": len(por_comite.get(c.id, [])),
+            }
+            for c in comites_qs
+        ]
+
+        seleccion = todas_personas
+        titulo_ctx = "Consolidado General"
+        subtitulo_ctx = f"{len(comites_lista)} comités activos"
+
+        if comite_param.startswith("proyecto:"):
+            proy_target = comite_param.split("proyecto:", 1)[1].strip().lower()
+            matching = [c for c in comites_lista if (c["proyecto"] or "").strip().lower() == proy_target]
+            ids = {c["id"] for c in matching}
+            if subcomite_id.isdigit() and int(subcomite_id) in ids:
+                ids = {int(subcomite_id)}
+                sc = next(c for c in matching if c["id"] == int(subcomite_id))
+                titulo_ctx = f"{sc['proyecto']} · {sc['nombre']}"
+                subtitulo_ctx = f"{sc['comuna']} · {sc['decreto_display']}"
+            elif matching:
+                titulo_ctx = matching[0]["proyecto"]
+                subtitulo_ctx = f"{matching[0]['comuna']} · {matching[0]['decreto_display']}"
+            seleccion = [p for p in todas_personas if p.comite_id in ids]
+        elif comite_param and comite_param != "__all__":
+            c_match = (
+                comites_qs.filter(id=int(comite_param)).first()
+                if comite_param.isdigit()
+                else comites_qs.filter(nombre__iexact=comite_param).first()
+            )
+            if c_match:
+                seleccion = por_comite.get(c_match.id, [])
+                titulo_ctx = c_match.nombre
+                subtitulo_ctx = f"{c_match.comuna} · {c_match.get_decreto_display()}"
+
+        nomina = [_serialize_socio_operativo(p) for p in seleccion]
+        metricas = calcular_metricas_sociales(
+            nomina,
+            titulo_contexto=titulo_ctx,
+            subtitulo_contexto=subtitulo_ctx,
+            comites_resumen=comites_lista,
+        )
+        docx_bytes = generar_informe_metricas_docx(
+            metricas,
+            charts_png=charts_png if isinstance(charts_png, dict) else {},
+            notas_adicionales=notas_adicionales,
+        )
+
+        slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", titulo_ctx).strip("_").lower() or "comite"
+        resp = HttpResponse(
+            docx_bytes,
+            content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        resp["Content-Disposition"] = f'attachment; filename="Informe_Social_{slug}.docx"'
+        return resp

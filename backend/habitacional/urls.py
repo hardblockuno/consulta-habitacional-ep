@@ -47,6 +47,7 @@ from .views_area_social import (
     AsistenteOperativoSocialAPIView,
     ComiteOperativoAPIView,
     CruzarRukanConComiteAPIView,
+    ExportarMetricasDocxAPIView,
     PersonaGestionRapidaAPIView,
 )
 
@@ -126,5 +127,10 @@ urlpatterns = [
         "area-social/asistente-ia/",
         AsistenteOperativoSocialAPIView.as_view(),
         name="area-social-asistente-ia",
+    ),
+    path(
+        "area-social/exportar-metricas-docx/",
+        ExportarMetricasDocxAPIView.as_view(),
+        name="area-social-exportar-metricas-docx",
     ),
 ]
