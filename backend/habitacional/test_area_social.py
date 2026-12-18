@@ -322,6 +322,89 @@ class AreaSocialOperativaAPITests(APITestCase):
             format="multipart",
         )
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(resp.data["creados"], 2)
-        self.assertEqual(resp.data["omitidos"], 1)
+        # Ahora las 3 filas con nombre (incluyendo RUT pendiente) se crean sin omitirse
+        self.assertEqual(resp.data["creados"], 3)
+        self.assertEqual(resp.data["omitidos"], 0)
         self.assertEqual(resp.data["errores"], [])
+
+        pend = Persona.objects.get(nombre="Carolina Aguilera")
+        self.assertTrue(pend.rut.startswith("PEND-"))
+        self.assertEqual(pend.estado_general, Persona.ESTADO_OBSERVADA)
+
+        # Completar RUT en la ficha limpia la alerta de RUT pendiente
+        r_patch = self.client.patch(
+            f"/api/area-social/personas/{pend.id}/gestionar/",
+            {"rut": "19.888.777-6"},
+            format="json",
+        )
+        self.assertEqual(r_patch.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_patch.data["rut"], "19888777-6")
+        self.assertFalse(r_patch.data["rut_pendiente"])
+
+    def test_reglas_normativas_minvu_conecta_35uf_y_unipersonales(self):
+        import io
+        import pandas as pd
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        buf = io.BytesIO()
+        pd.DataFrame(
+            [
+                {
+                    "NOMBRE ": "Caso Minvu Menor",
+                    "RUT": "15.222.333-4",
+                    "%RSH": 60,
+                    "%MINVU CONECTA": 40,
+                    "AHORRO": 10,
+                },
+                {
+                    "NOMBRE ": "Caso Sobre 40",
+                    "RUT": "16.333.444-5",
+                    "%RSH": 70,
+                    "%MINVU CONECTA": 70,
+                    "AHORRO": 12,
+                },
+                {
+                    "NOMBRE ": "Unipersonal Indigena",
+                    "RUT": "17.444.555-6",
+                    "%RSH": 40,
+                    "%MINVU CONECTA": 0,
+                    "TIPO FAMILIA": "UNIPERSONAL",
+                    "N° GRUPO FAM": 1,
+                    "ETNIA": "MAPUCHE",
+                },
+            ]
+        ).to_excel(buf, index=False)
+        buf.seek(0)
+        f = SimpleUploadedFile("reglas.xlsx", buf.read())
+
+        resp = self.client.post(
+            "/api/importar/excel/",
+            {"archivo": f, "comite_nombre": "Comité Reglas", "decreto": "DS49"},
+            format="multipart",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+
+        r_op = self.client.get("/api/area-social/comite-operativo/?comite=Comité Reglas")
+        self.assertEqual(r_op.status_code, status.HTTP_200_OK)
+        por_nombre = {s["nombre"]: s for s in r_op.data["nomina"]}
+
+        # 1. MINVU Conecta 40 < RSH 60 -> usa 40%, Vivienda Tipo, ahorro mínimo 10 UF
+        c1 = por_nombre["Caso Minvu Menor"]
+        self.assertEqual(c1["pct_efectivo"], 40.0)
+        self.assertEqual(c1["fuente_pct"], "MINVU Conecta")
+        self.assertFalse(c1["sobre_40"])
+        self.assertEqual(c1["vivienda_tipo"], "Vivienda Tipo")
+        self.assertFalse(c1["falta_ahorro"])
+
+        # 2. Sobre 40% (70%) -> Vivienda Tipo 35 UF, ahorro mínimo 15 UF (12 < 15 => falta ahorro)
+        c2 = por_nombre["Caso Sobre 40"]
+        self.assertTrue(c2["sobre_40"])
+        self.assertEqual(c2["vivienda_tipo"], "Vivienda Tipo 35 UF")
+        self.assertEqual(c2["ahorro_minimo"], 15.0)
+        self.assertTrue(c2["falta_ahorro"])
+
+        # 3. Unipersonal con calidad indígena habilitada y cruzada con RSH
+        c3 = por_nombre["Unipersonal Indigena"]
+        self.assertTrue(c3["es_unipersonal"])
+        self.assertIn("Calidad indígena / pueblo originario", c3["criterios_excepcion"])
+        self.assertNotEqual(c3["estado_general"], Persona.ESTADO_BLOQUEADA)

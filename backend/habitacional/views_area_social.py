@@ -24,6 +24,11 @@ from .models import (
     Postulacion,
     RSH,
 )
+from .services.excel_importer import (
+    calcular_reglas_normativas,
+    normalizar_rut,
+    persona_tiene_etnia,
+)
 from .services.gemini_excel_analyzer import (
     DEFAULT_GEMINI_MODEL,
     GEMINI_API_URL_TEMPLATE,
@@ -70,19 +75,11 @@ def _serialize_socio_operativo(p: Persona) -> dict:
     ]
 
     rsh_pct = float(rsh.porcentaje) if (rsh and rsh.porcentaje is not None) else None
+    minvu_pct = float(post.minvu_conecta) if (post and post.minvu_conecta is not None) else None
     aho_monto = float(aho.monto_actual) if (aho and aho.monto_actual is not None) else None
-    aho_min = float(aho.ahorro_minimo) if (aho and aho.ahorro_minimo is not None) else 10.0
     aho_cuenta = (aho.numero_cuenta if aho else "") or ""
     aho_banco = (aho.banco if aho else "") or ""
-
-    falta_ahorro = bool(
-        (aho and aho.insuficiente)
-        or aho_monto is None
-        or (aho_min > 0 and aho_monto < aho_min)
-    )
-    sin_cuenta = not aho_cuenta.strip() or not aho_banco.strip()
-    exento_rsh = bool(p.persona_mayor or p.discapacidad)
-    rsh_observado = bool(rsh_pct is None or (rsh_pct > 40 and not exento_rsh))
+    decreto = p.comite.decreto if p.comite_id else "DS49"
 
     integrantes = car.integrantes if car else None
     grupo_txt = " ".join(
@@ -92,15 +89,56 @@ def _serialize_socio_operativo(p: Persona) -> dict:
         integrantes == 1 or "unipersonal" in grupo_txt or "persona sola" in grupo_txt
     )
 
+    reglas = calcular_reglas_normativas(
+        rsh_pct=rsh_pct,
+        minvu_pct=minvu_pct,
+        decreto=decreto,
+        persona_mayor=p.persona_mayor,
+        discapacidad=p.discapacidad,
+        tiene_etnia=persona_tiene_etnia(p),
+        es_unipersonal=es_unipersonal,
+        ahorro_minimo_base=(
+            aho.ahorro_minimo if (aho and aho.ahorro_minimo is not None) else Decimal("10")
+        ),
+    )
+    aho_min = float(reglas["ahorro_requerido"])
+    pct_efectivo = reglas["pct_efectivo"]
+
+    falta_ahorro = bool(
+        (aho and aho.insuficiente)
+        or aho_monto is None
+        or (aho_min > 0 and aho_monto < aho_min)
+    )
+    sin_cuenta = not aho_cuenta.strip() or not aho_banco.strip()
+    exento_rsh = bool(p.persona_mayor or p.discapacidad or persona_tiene_etnia(p))
+    rsh_observado = bool(pct_efectivo is None or (pct_efectivo > 40 and not exento_rsh))
+    rut_pendiente = bool(str(p.rut or "").startswith("PEND-"))
+
+    datos_pendientes = []
+    if rut_pendiente:
+        datos_pendientes.append("RUT")
+    if pct_efectivo is None:
+        datos_pendientes.append("RSH")
+    if not aho_cuenta.strip():
+        datos_pendientes.append("N° Cuenta")
+    if aho_monto is None:
+        datos_pendientes.append("Ahorro")
+    if not (p.telefono or "").strip():
+        datos_pendientes.append("Teléfono")
+
     motivos = []
+    if rut_pendiente:
+        motivos.append("RUT pendiente")
+    if reglas["sobre_40"]:
+        motivos.append(f"Sobre 40% ({reglas['vivienda_tipo']})")
     if falta_ahorro:
         motivos.append("Ahorro bajo mínimo")
     if sin_cuenta:
         motivos.append("Sin cuenta/banco")
-    if rsh_pct is None:
+    if pct_efectivo is None:
         motivos.append("Sin RSH")
-    elif rsh_pct > 40 and not exento_rsh:
-        motivos.append(f"RSH {int(rsh_pct)}%")
+    elif pct_efectivo > 40 and not exento_rsh and f"Sobre 40% ({reglas['vivienda_tipo']})" not in motivos:
+        motivos.append(f"RSH {int(pct_efectivo)}%")
     for al in alertas_list:
         if al["titulo"] and al["titulo"] not in motivos:
             motivos.append(al["titulo"])
@@ -118,6 +156,7 @@ def _serialize_socio_operativo(p: Persona) -> dict:
         "comite_proyecto": p.comite.proyecto if p.comite_id else "",
         "comite_decreto": p.comite.decreto if p.comite_id else "DS49",
         "rut": p.rut,
+        "rut_pendiente": rut_pendiente,
         "nombre": p.nombre,
         "telefono": p.telefono or "",
         "correo": p.correo or "",
@@ -130,6 +169,13 @@ def _serialize_socio_operativo(p: Persona) -> dict:
         "es_unipersonal": es_unipersonal,
         "estado_general": p.estado_general,
         "rsh_porcentaje": rsh_pct,
+        "minvu_conecta": minvu_pct,
+        "pct_efectivo": pct_efectivo,
+        "fuente_pct": reglas["fuente_pct"],
+        "sobre_40": reglas["sobre_40"],
+        "vivienda_tipo": reglas["vivienda_tipo"],
+        "criterios_excepcion": reglas["criterios_excepcion"],
+        "datos_pendientes": datos_pendientes,
         "rsh_tramo": (rsh.tramo if rsh else "") or "",
         "ahorro_monto": aho_monto,
         "ahorro_minimo": aho_min,
@@ -278,6 +324,8 @@ class ComiteOperativoAPIView(APIView):
         falta_ahorro = sum(1 for s in nomina if s["falta_ahorro"])
         sin_cuenta = sum(1 for s in nomina if s["sin_cuenta"])
         rsh_observado = sum(1 for s in nomina if s["rsh_observado"])
+        rut_pendiente_count = sum(1 for s in nomina if s["rut_pendiente"])
+        sobre_40_count = sum(1 for s in nomina if s["sobre_40"])
         alertas_criticas = sum(1 for s in nomina if s["alertas_criticas"] > 0)
         casos_especiales = sum(
             1
@@ -318,6 +366,8 @@ class ComiteOperativoAPIView(APIView):
                     "falta_ahorro": falta_ahorro,
                     "sin_cuenta": sin_cuenta,
                     "rsh_observado": rsh_observado,
+                    "rut_pendiente": rut_pendiente_count,
+                    "sobre_40": sobre_40_count,
                     "alertas_criticas": alertas_criticas,
                     "casos_especiales": casos_especiales,
                     "ahorro_total_uf": ahorro_total,
@@ -342,6 +392,22 @@ class PersonaGestionRapidaAPIView(APIView):
         data = request.data
         with transaction.atomic():
             campos_persona = []
+            if "rut" in data:
+                rut_nuevo = normalizar_rut(data.get("rut"))
+                if rut_nuevo and rut_nuevo != persona.rut:
+                    if Persona.objects.filter(rut=rut_nuevo).exclude(pk=persona.pk).exists():
+                        return Response(
+                            {"detail": f"Ya existe otro socio registrado con el RUT {rut_nuevo}."},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    persona.rut = rut_nuevo
+                    campos_persona.append("rut")
+                    Alerta.objects.filter(
+                        persona=persona,
+                        titulo="RUT pendiente de completar",
+                        activa=True,
+                    ).update(activa=False)
+
             for campo in ("nombre", "telefono", "correo", "direccion", "etnia"):
                 if campo in data:
                     setattr(persona, campo, str(data.get(campo) or "").strip())
@@ -384,7 +450,19 @@ class PersonaGestionRapidaAPIView(APIView):
                     rsh_obj.tramo = str(data.get("rsh_tramo") or "").strip()
                 rsh_obj.save()
 
-            # Ahorro
+            if "minvu_conecta" in data:
+                post_obj, _ = Postulacion.objects.get_or_create(persona=persona)
+                raw_mc = str(data.get("minvu_conecta") or "").strip().replace(",", ".")
+                if raw_mc == "":
+                    post_obj.minvu_conecta = None
+                else:
+                    try:
+                        post_obj.minvu_conecta = Decimal(raw_mc)
+                    except InvalidOperation:
+                        pass
+                post_obj.save()
+
+            # Ahorro (recalculando mínimo según decreto y % efectivo)
             if any(k in data for k in ("ahorro_monto", "ahorro_minimo", "ahorro_cuenta", "ahorro_banco")):
                 aho_obj, _ = Ahorro.objects.get_or_create(persona=persona)
                 if "ahorro_cuenta" in data:

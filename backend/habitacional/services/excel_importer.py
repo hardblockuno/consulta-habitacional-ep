@@ -1,3 +1,4 @@
+import hashlib
 import math
 import numbers
 import re
@@ -565,6 +566,15 @@ def importar_excel(
 
         Alerta.objects.filter(persona__rut__in=ruts_candidatos, origen=ORIGEN_IMPORTACION).delete()
 
+    # También precargar socios con RUT pendiente (PEND-*) por (comite_id, nombre_normalizado)
+    pendientes_por_nombre = {}
+    for p in (
+        Persona.objects.filter(rut__startswith="PEND-")
+        .select_related("comite", "caracterizacion_social", "rsh", "ahorro", "postulacion")
+        .prefetch_related("documentos")
+    ):
+        pendientes_por_nombre[(p.comite_id, normalizar_texto(p.nombre))] = p
+
     personas_update = []
     personas_create = []
     caracterizaciones_update = []
@@ -592,23 +602,18 @@ def importar_excel(
                     return valor_columna(fila, columnas, col, desplazamiento) if col else None
 
                 nombre = componer_nombre_persona(valor, mapa)
-                rut = normalizar_rut(valor("rut"), valor("dv"))
-                if not nombre or not rut:
+                if not nombre:
                     omitidos += 1
                     continue
                 if normalizar_texto(nombre) in {"nombre", "basecomite"}:
                     omitidos += 1
                     continue
-                if rut in ruts_procesados_lote:
-                    omitidos += 1
-                    continue
-                ruts_procesados_lote.add(rut)
 
-                comite_fila_txt = limpiar_string(valor("comite_fila")) if usar_columna_comite else ""
+                comite_fila_txt = limpiar_dato_pendiente(valor("comite_fila")) if usar_columna_comite else ""
                 if comite_fila_txt and normalizar_texto(comite_fila_txt) not in {"no", "si", "ninguno", "-"}:
                     comite_destino = _resolver_comite_importacion(
                         nombre_comite=comite_fila_txt,
-                        comuna=comuna or limpiar_string(valor("comuna")),
+                        comuna=comuna or limpiar_dato_pendiente(valor("comuna")),
                         decreto_limpio=decreto_limpio,
                         origen=importacion.nombre_archivo,
                         proyecto_nombre=proyecto_limpio,
@@ -626,18 +631,36 @@ def importar_excel(
                         )
                     comite_destino = comite_base
 
+                rut = normalizar_rut(valor("rut"), valor("dv"))
+                rut_pendiente = False
+                if not rut:
+                    existente_nom = pendientes_por_nombre.get(
+                        (comite_destino.id, normalizar_texto(nombre))
+                    )
+                    rut = existente_nom.rut if existente_nom else generar_rut_pendiente(comite_destino.id, nombre)
+                    if existente_nom:
+                        personas_existentes[rut] = existente_nom
+                    rut_pendiente = True
+                elif rut.startswith("PEND-"):
+                    rut_pendiente = True
+
+                if rut in ruts_procesados_lote:
+                    omitidos += 1
+                    continue
+                ruts_procesados_lote.add(rut)
+
                 fecha_nac, edad = resolver_nacimiento_y_edad(valor("fecha_nacimiento"), valor("edad"), edad_minima=16)
                 datos = {
                     "nombre": nombre,
                     "rut": rut,
                     "comite": comite_destino,
-                    "correo": limpiar_string(valor("correo")),
-                    "telefono": limpiar_string(valor("telefono")),
-                    "direccion": limpiar_string(valor("direccion")),
-                    "sexo": limpiar_string(valor("sexo")),
-                    "estado_civil": limpiar_string(valor("estado_civil")),
-                    "nacionalidad": limpiar_string(valor("nacionalidad")),
-                    "etnia": limpiar_string(valor("etnia")),
+                    "correo": limpiar_dato_pendiente(valor("correo")),
+                    "telefono": limpiar_dato_pendiente(valor("telefono")),
+                    "direccion": limpiar_dato_pendiente(valor("direccion")),
+                    "sexo": limpiar_dato_pendiente(valor("sexo")),
+                    "estado_civil": limpiar_dato_pendiente(valor("estado_civil")),
+                    "nacionalidad": limpiar_dato_pendiente(valor("nacionalidad")),
+                    "etnia": limpiar_dato_pendiente(valor("etnia")),
                     "fecha_nacimiento": fecha_nac,
                     "edad": edad,
                     "persona_mayor": bool(edad is not None and edad >= 60),
@@ -662,13 +685,13 @@ def importar_excel(
                     creados += 1
 
                 # Caracterización Social
-                comuna_val = limpiar_string(valor("comuna"))
-                parentesco_val = limpiar_string(valor("parentesco"))
-                tipo_fam_val = limpiar_string(valor("tipo_familia"))
+                comuna_val = limpiar_dato_pendiente(valor("comuna"))
+                parentesco_val = limpiar_dato_pendiente(valor("parentesco"))
+                tipo_fam_val = limpiar_dato_pendiente(valor("tipo_familia"))
                 val_gf = valor("grupo_familiar")
                 val_int = valor("integrantes")
                 integrantes_val = parse_integrantes(val_int) or parse_integrantes(val_gf)
-                gf_val = limpiar_string(val_gf or val_int or (integrantes_val if integrantes_val is not None else ""))
+                gf_val = limpiar_dato_pendiente(val_gf or val_int or (integrantes_val if integrantes_val is not None else ""))
                 hijos_val = extraer_hijos(fila)
 
                 if not is_new and hasattr(p, "caracterizacion_social") and p.caracterizacion_social:
@@ -709,31 +732,45 @@ def importar_excel(
                     rsh_create.append(rsh_obj)
                     p.rsh = rsh_obj
 
+                # Reglas normativas: MINVU Conecta < RSH, ahorro según tramo, Vivienda Tipo vs 35 UF, unipersonales
+                minvu_c = parse_decimal(valor("minvu_conecta"))
+                if minvu_c is not None and Decimal("0") < minvu_c <= Decimal("1.0"):
+                    minvu_c = (minvu_c * 100).quantize(Decimal("0.01"))
+                es_uni = (integrantes_val == 1) or (gf_val in {"1", "1 persona", "unipersonal", "solo"})
+                reglas = calcular_reglas_normativas(
+                    rsh_pct=rsh_pct,
+                    minvu_pct=minvu_c,
+                    decreto=decreto_limpio,
+                    persona_mayor=p.persona_mayor,
+                    discapacidad=p.discapacidad,
+                    tiene_etnia=persona_tiene_etnia(p),
+                    es_unipersonal=es_uni,
+                    ahorro_minimo_base=ahorro_minimo,
+                )
+                ahorro_req = reglas["ahorro_requerido"]
+
                 # Ahorro
                 ahorro_monto = parse_decimal(valor("ahorro"))
                 if not is_new and hasattr(p, "ahorro") and p.ahorro:
                     a_obj = p.ahorro
-                    a_obj.numero_cuenta = limpiar_string(valor("numero_cuenta"))
-                    a_obj.banco = limpiar_string(valor("banco"))
+                    a_obj.numero_cuenta = limpiar_dato_pendiente(valor("numero_cuenta"))
+                    a_obj.banco = limpiar_dato_pendiente(valor("banco"))
                     a_obj.monto_actual = ahorro_monto
-                    a_obj.ahorro_minimo = ahorro_minimo
-                    a_obj.insuficiente = bool(ahorro_monto is not None and ahorro_monto < ahorro_minimo)
+                    a_obj.ahorro_minimo = ahorro_req
+                    a_obj.insuficiente = bool(ahorro_monto is not None and ahorro_monto < ahorro_req)
                     a_obj.actualizado_en = ahora
                     ahorro_update.append(a_obj)
                 else:
                     a_obj = Ahorro(
-                        persona=p, numero_cuenta=limpiar_string(valor("numero_cuenta")),
-                        banco=limpiar_string(valor("banco")), monto_actual=ahorro_monto,
-                        ahorro_minimo=ahorro_minimo,
-                        insuficiente=bool(ahorro_monto is not None and ahorro_monto < ahorro_minimo)
+                        persona=p, numero_cuenta=limpiar_dato_pendiente(valor("numero_cuenta")),
+                        banco=limpiar_dato_pendiente(valor("banco")), monto_actual=ahorro_monto,
+                        ahorro_minimo=ahorro_req,
+                        insuficiente=bool(ahorro_monto is not None and ahorro_monto < ahorro_req)
                     )
                     ahorro_create.append(a_obj)
                     p.ahorro = a_obj
 
                 # Postulación
-                minvu_c = parse_decimal(valor("minvu_conecta"))
-                if minvu_c is not None and Decimal("0") < minvu_c <= Decimal("1.0"):
-                    minvu_c = (minvu_c * 100).quantize(Decimal("0.01"))
                 if not is_new and hasattr(p, "postulacion") and p.postulacion:
                     post_obj = p.postulacion
                     post_obj.minvu_conecta = minvu_c
@@ -767,6 +804,15 @@ def importar_excel(
                 # Alertas en memoria
                 tiene_critica = False
                 tiene_prev = False
+                if rut_pendiente:
+                    alertas_create.append(Alerta(
+                        persona=p, tipo=Alerta.TIPO_DOCUMENTAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
+                        titulo="RUT pendiente de completar",
+                        detalle="Ficha creada sin RUT válido; completar en el panel del socio.",
+                        impacta_estado=True, origen=ORIGEN_IMPORTACION,
+                    ))
+                    tiene_prev = True
+
                 if f_venc:
                     dias = (f_venc - timezone.localdate()).days
                     if dias < 0:
@@ -793,12 +839,17 @@ def importar_excel(
                 es_uni = (integrantes_val == 1) or (gf_val in {"1", "1 persona", "unipersonal", "solo"})
                 if es_uni:
                     if decreto_limpio == "DS49":
-                        crit = criterios_excepcion_unipersonal(p)
+                        crit = reglas["criterios_excepcion"]
                         if crit:
-                            alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_SOCIAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
-                                                         titulo="Criterio de excepción unipersonal",
-                                                         detalle=f"Postulación unipersonal habilitada por excepción legal DS49: {', '.join(crit)}.",
-                                                         impacta_estado=False, origen=ORIGEN_IMPORTACION))
+                            alertas_create.append(Alerta(
+                                persona=p, tipo=Alerta.TIPO_SOCIAL, severidad=Alerta.SEVERIDAD_PREVENTIVA,
+                                titulo="Criterio de excepción unipersonal",
+                                detalle=(
+                                    f"Postulación unipersonal habilitada por {', '.join(crit)} · "
+                                    f"Cruce {reglas['estado_unipersonal']['cruce_rsh']} · {reglas['vivienda_tipo']}."
+                                ),
+                                impacta_estado=False, origen=ORIGEN_IMPORTACION,
+                            ))
                         else:
                             alertas_create.append(Alerta(persona=p, tipo=Alerta.TIPO_SOCIAL, severidad=Alerta.SEVERIDAD_CRITICA,
                                                          titulo="Unipersonal sin excepción legal SERVIU",
@@ -2094,6 +2145,11 @@ def persona_tiene_etnia(persona):
             "noinformado",
             "noinformada",
             "none",
+            "pendiente",
+            "porconfirmar",
+            "si",
+            "na",
+            "mn",
             "0",
         }
     )
@@ -2120,6 +2176,135 @@ def postulacion_es_unipersonal(persona, caracterizacion=None):
         )
     )
     return es_unipersonal_texto(texto)
+
+
+def es_valor_pendiente(valor) -> bool:
+    t = normalizar_texto(valor)
+    return t in {
+        "",
+        "pendiente",
+        "porconfirmar",
+        "sindato",
+        "sininformacion",
+        "noinforma",
+        "noinformado",
+        "noinformada",
+        "si",
+        "na",
+        "n/a",
+        "-",
+    }
+
+
+def limpiar_dato_pendiente(valor) -> str:
+    txt = limpiar_string(valor)
+    if es_valor_pendiente(txt):
+        return ""
+    return txt
+
+
+def generar_rut_pendiente(comite_id: int, nombre: str) -> str:
+    digest = hashlib.md5(f"{comite_id}:{normalizar_texto(nombre)}".encode("utf-8")).hexdigest()[:10].upper()
+    return f"PEND-{digest}"
+
+
+def calcular_reglas_normativas(
+    *,
+    rsh_pct=None,
+    minvu_pct=None,
+    decreto="DS49",
+    persona_mayor=False,
+    discapacidad=False,
+    tiene_etnia=False,
+    es_unipersonal=False,
+    ahorro_minimo_base=Decimal("10"),
+):
+    """
+    Motor normativo único para DS49 / DS10 / DS01 / DS19 / DS27:
+    - Si % MINVU Conecta < % RSH, prevalece % MINVU Conecta como % efectivo de postulación.
+    - <= 40%: ahorro mínimo del decreto, accede a Vivienda Tipo.
+    - > 40%: verificar exigencia de ahorro (15 UF DS49/DS10, 20 UF DS19, etc.) y accede a Vivienda Tipo 35 UF.
+    - Unipersonal: Discapacidad, Calidad Indígena y Adulto Mayor habilitan excepción legal,
+      cruzada con el % efectivo de postulación.
+    """
+    rsh_num = float(rsh_pct) if rsh_pct is not None else None
+    minvu_num = float(minvu_pct) if minvu_pct is not None else None
+
+    if minvu_num is not None and (rsh_num is None or minvu_num < rsh_num):
+        pct_efectivo = minvu_num
+        fuente_pct = "MINVU Conecta"
+    elif rsh_num is not None:
+        pct_efectivo = rsh_num
+        fuente_pct = "RSH"
+    else:
+        pct_efectivo = None
+        fuente_pct = "Pendiente"
+
+    dec = (decreto or "DS49").strip().upper()
+    sobre_40 = bool(pct_efectivo is not None and pct_efectivo > 40)
+
+    if dec in {"DS49", "DS10"}:
+        ahorro_req = Decimal("15") if sobre_40 else Decimal(str(ahorro_minimo_base or "10"))
+        vivienda_tipo = "Vivienda Tipo 35 UF" if sobre_40 else "Vivienda Tipo"
+    elif dec == "DS19":
+        ahorro_req = Decimal("20") if sobre_40 else Decimal("10")
+        vivienda_tipo = "Vivienda Tipo 35 UF" if sobre_40 else "Vivienda Tipo"
+    elif dec == "DS01":
+        if pct_efectivo is not None and pct_efectivo > 80:
+            ahorro_req = Decimal("80")
+        elif sobre_40:
+            ahorro_req = Decimal("40")
+        else:
+            ahorro_req = Decimal("30")
+        vivienda_tipo = "Vivienda Tipo 35 UF" if sobre_40 else "Vivienda Tipo"
+    elif dec == "DS27":
+        ahorro_req = Decimal("5") if sobre_40 else Decimal("3")
+        vivienda_tipo = "Mejoramiento (>40%)" if sobre_40 else "Mejoramiento"
+    else:
+        ahorro_req = Decimal("15") if sobre_40 else Decimal(str(ahorro_minimo_base or "10"))
+        vivienda_tipo = "Vivienda Tipo 35 UF" if sobre_40 else "Vivienda Tipo"
+
+    criterios_excepcion = []
+    if persona_mayor:
+        criterios_excepcion.append("Adulto mayor")
+    if discapacidad:
+        criterios_excepcion.append("Discapacidad acreditada")
+    if tiene_etnia:
+        criterios_excepcion.append("Calidad indígena / pueblo originario")
+
+    estado_unipersonal = None
+    if es_unipersonal:
+        if criterios_excepcion:
+            cruz = (
+                f"{int(pct_efectivo) if pct_efectivo == int(pct_efectivo) else pct_efectivo}% ({fuente_pct})"
+                if pct_efectivo is not None
+                else "RSH pendiente"
+            )
+            estado_unipersonal = {
+                "habilitada": True,
+                "criterios": criterios_excepcion,
+                "cruce_rsh": cruz,
+                "sobre_40": sobre_40,
+                "vivienda_tipo": vivienda_tipo,
+            }
+        else:
+            estado_unipersonal = {
+                "habilitada": dec != "DS49",
+                "criterios": [],
+                "cruce_rsh": f"{pct_efectivo}% ({fuente_pct})" if pct_efectivo is not None else "RSH pendiente",
+                "sobre_40": sobre_40,
+                "vivienda_tipo": vivienda_tipo,
+            }
+
+    return {
+        "pct_efectivo": pct_efectivo,
+        "fuente_pct": fuente_pct,
+        "sobre_40": sobre_40,
+        "ahorro_requerido": ahorro_req,
+        "vivienda_tipo": vivienda_tipo,
+        "criterios_excepcion": criterios_excepcion,
+        "estado_unipersonal": estado_unipersonal,
+    }
 
 
 def criterios_excepcion_unipersonal(persona):

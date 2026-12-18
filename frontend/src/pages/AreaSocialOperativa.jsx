@@ -183,12 +183,14 @@ export default function AreaSocialOperativa() {
   function abrirDrawerSocio(s) {
     setSocioActivo(s);
     setFormSocio({
+      rut: s.rut_pendiente ? "" : s.rut || "",
       nombre: s.nombre || "",
       telefono: s.telefono || "",
       correo: s.correo || "",
       direccion: s.direccion || "",
       estado_general: s.estado_general || "apta",
       rsh_porcentaje: s.rsh_porcentaje ?? "",
+      minvu_conecta: s.minvu_conecta ?? "",
       ahorro_monto: s.ahorro_monto ?? "",
       ahorro_minimo: s.ahorro_minimo ?? "10",
       ahorro_cuenta: s.ahorro_cuenta || "",
@@ -258,6 +260,8 @@ export default function AreaSocialOperativa() {
     return nomina.filter((s) => {
       if (filtroSubComite && String(s.comite_id) !== String(filtroSubComite)) return false;
       if (filtroSem === "aptos" && s.estado_general !== "apta") return false;
+      if (filtroSem === "rut_pendiente" && !s.rut_pendiente) return false;
+      if (filtroSem === "sobre_40" && !s.sobre_40) return false;
       if (filtroSem === "falta_ahorro" && !s.falta_ahorro) return false;
       if (filtroSem === "sin_cuenta" && !s.sin_cuenta) return false;
       if (filtroSem === "rsh_observado" && !s.rsh_observado) return false;
@@ -891,6 +895,20 @@ export default function AreaSocialOperativa() {
                           dot: "rose",
                         },
                         {
+                          id: "rut_pendiente",
+                          titulo: "RUT pendiente de completar",
+                          sub: "Fichas creadas por nombre listas para completar",
+                          valor: embudo.rut_pendiente || 0,
+                          dot: "amber",
+                        },
+                        {
+                          id: "sobre_40",
+                          titulo: "Sobre 40% · Vivienda Tipo 35 UF",
+                          sub: "Verificar exigencia de ahorro según decreto",
+                          valor: embudo.sobre_40 || 0,
+                          dot: "blue",
+                        },
+                        {
                           id: "casos_especiales",
                           titulo: "Adulto Mayor / Discapacidad / Etnia",
                           sub: "Sujetos a subsidio complementario o exención",
@@ -1001,6 +1019,8 @@ export default function AreaSocialOperativa() {
                   {[
                     ["todos", `Todos (${nomina.length})`],
                     ["aptos", "Habilitados"],
+                    ["rut_pendiente", "RUT pendiente"],
+                    ["sobre_40", "Sobre 40% (35 UF)"],
                     ["falta_ahorro", "Falta ahorro"],
                     ["sin_cuenta", "Sin cuenta"],
                     ["rsh_observado", "RSH observado"],
@@ -1099,7 +1119,13 @@ export default function AreaSocialOperativa() {
                               <td className="px-3.5 py-2.5">
                                 <div className="font-medium text-zinc-900">{s.nombre}</div>
                                 <div className="flex items-center gap-1.5 font-mono text-[11px] text-zinc-500">
-                                  <span>{s.rut}</span>
+                                  {s.rut_pendiente ? (
+                                    <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.2 font-sans text-[10px] font-medium text-amber-800">
+                                      RUT pendiente
+                                    </span>
+                                  ) : (
+                                    <span>{s.rut}</span>
+                                  )}
                                   {(proyectoActivo || !comiteActivo) && s.comite_nombre && (
                                     <span className="rounded bg-zinc-100 px-1.5 py-0.2 font-sans text-[10px] text-zinc-600">
                                       {s.comite_nombre}
@@ -1132,16 +1158,26 @@ export default function AreaSocialOperativa() {
                                 )}
                               </td>
                               <td className="px-3.5 py-2.5 text-right font-mono tnum">
-                                {s.rsh_porcentaje !== null ? (
-                                  <span
-                                    className={
-                                      s.rsh_observado ? "text-amber-600 font-semibold" : "text-zinc-800"
-                                    }
-                                  >
-                                    {s.rsh_porcentaje}%
-                                  </span>
+                                {s.pct_efectivo !== null && s.pct_efectivo !== undefined ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <span
+                                      className={
+                                        s.sobre_40 ? "text-amber-600 font-semibold" : "text-zinc-800"
+                                      }
+                                    >
+                                      {s.pct_efectivo}%
+                                    </span>
+                                    {s.fuente_pct === "MINVU Conecta" && (
+                                      <span
+                                        title={`MINVU Conecta (${s.minvu_conecta}%) menor que RSH (${s.rsh_porcentaje ?? "—"}%)`}
+                                        className="rounded bg-blue-50 px-1 py-0.2 font-sans text-[9px] font-semibold text-blue-700"
+                                      >
+                                        MC
+                                      </span>
+                                    )}
+                                  </div>
                                 ) : (
-                                  <span className="text-zinc-400">—</span>
+                                  <span className="text-zinc-400">Pend.</span>
                                 )}
                               </td>
                               <td className="px-3.5 py-2.5 text-right font-mono tnum whitespace-nowrap">
@@ -1658,7 +1694,42 @@ export default function AreaSocialOperativa() {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              {/* Evaluación Normativa del Socio */}
+              <div className="rounded-md border border-zinc-200 bg-zinc-50/70 px-3 py-2 text-[11px] space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-zinc-900">
+                    {socioActivo.vivienda_tipo || "Vivienda Tipo"}
+                  </span>
+                  <span className="font-mono text-zinc-600">
+                    % efectivo:{" "}
+                    <strong>
+                      {socioActivo.pct_efectivo !== null && socioActivo.pct_efectivo !== undefined
+                        ? `${socioActivo.pct_efectivo}% (${socioActivo.fuente_pct})`
+                        : "Pendiente"}
+                    </strong>
+                    {" · "}Ahorro mín.: <strong>{formatUf(socioActivo.ahorro_minimo)}</strong>
+                  </span>
+                </div>
+                {socioActivo.criterios_excepcion?.length > 0 && (
+                  <div className="text-emerald-800">
+                    Excepción legal: {socioActivo.criterios_excepcion.join(", ")}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                    RUT {socioActivo.rut_pendiente && <span className="text-amber-600">(Pendiente)</span>}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="12.345.678-9"
+                    value={formSocio.rut}
+                    onChange={(e) => setFormSocio((f) => ({ ...f, rut: e.target.value }))}
+                    className="w-full rounded-md border border-zinc-200 px-2.5 py-1.5 font-mono"
+                  />
+                </div>
                 <div>
                   <label className="block text-[11px] font-medium text-zinc-600 mb-1">
                     Estado habilitación
@@ -1688,7 +1759,7 @@ export default function AreaSocialOperativa() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-4 gap-3">
                 <div>
                   <label className="block text-[11px] font-medium text-zinc-600 mb-1">
                     RSH (%)
@@ -1700,6 +1771,21 @@ export default function AreaSocialOperativa() {
                     value={formSocio.rsh_porcentaje}
                     onChange={(e) =>
                       setFormSocio((f) => ({ ...f, rsh_porcentaje: e.target.value }))
+                    }
+                    className="w-full rounded-md border border-zinc-200 px-2.5 py-1.5 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                    MINVU Conecta (%)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={formSocio.minvu_conecta}
+                    onChange={(e) =>
+                      setFormSocio((f) => ({ ...f, minvu_conecta: e.target.value }))
                     }
                     className="w-full rounded-md border border-zinc-200 px-2.5 py-1.5 font-mono"
                   />
