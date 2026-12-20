@@ -57,6 +57,8 @@ const EMPTY_FORM = {
   estado: "preparacion",
   fecha_ingreso_banco: "",
   fecha_resolucion_seleccion: "",
+  fecha_inicio_subsidio: "",
+  fecha_vencimiento_subsidio: "",
   fecha_inicio_obra: "",
   fecha_vivienda_piloto: "",
   fecha_termino_estimada: "",
@@ -170,6 +172,8 @@ export default function MatrizProyectos() {
       estado: p.estado || "preparacion",
       fecha_ingreso_banco: p.fecha_ingreso_banco || "",
       fecha_resolucion_seleccion: p.fecha_resolucion_seleccion || "",
+      fecha_inicio_subsidio: p.fecha_inicio_subsidio || "",
+      fecha_vencimiento_subsidio: p.fecha_vencimiento_subsidio || "",
       fecha_inicio_obra: p.fecha_inicio_obra || "",
       fecha_vivienda_piloto: p.fecha_vivienda_piloto || "",
       fecha_termino_estimada: p.fecha_termino_estimada || "",
@@ -198,6 +202,8 @@ export default function MatrizProyectos() {
     for (const k of [
       "fecha_ingreso_banco",
       "fecha_resolucion_seleccion",
+      "fecha_inicio_subsidio",
+      "fecha_vencimiento_subsidio",
       "fecha_inicio_obra",
       "fecha_vivienda_piloto",
       "fecha_termino_estimada",
@@ -482,6 +488,8 @@ export default function MatrizProyectos() {
                   <th className="py-3 px-4">Proyecto</th>
                   <th className="py-3 px-3">Estado</th>
                   <th className="py-3 px-3">Selección</th>
+                  <th className="py-3 px-3">Inicio Subsidio</th>
+                  <th className="py-3 px-3">Venc. Subsidio</th>
                   <th className="py-3 px-3">Inicio Obra</th>
                   <th className="py-3 px-3">Piloto</th>
                   <th className="py-3 px-3">Término Obra</th>
@@ -521,6 +529,25 @@ export default function MatrizProyectos() {
                       </td>
                       <td className="py-3 px-3 font-mono text-[11px] text-zinc-700 tnum whitespace-nowrap">
                         {fmtDate(p.fecha_resolucion_seleccion)}
+                      </td>
+                      <td className="py-3 px-3 font-mono text-[11px] text-zinc-700 tnum whitespace-nowrap">
+                        {fmtDate(p.fecha_inicio_subsidio)}
+                      </td>
+                      <td
+                        className={`py-3 px-3 font-mono text-[11px] tnum whitespace-nowrap ${
+                          p.fecha_vencimiento_subsidio &&
+                          p.estado !== "finalizado" &&
+                          p.estado !== "pausado" &&
+                          calc.dias_vencimiento_subsidio != null
+                            ? calc.dias_vencimiento_subsidio < 0
+                              ? "text-rose-600 font-semibold"
+                              : calc.dias_vencimiento_subsidio <= 30
+                                ? "text-amber-600 font-semibold"
+                                : "text-zinc-700"
+                            : "text-zinc-700"
+                        }`}
+                      >
+                        {fmtDate(p.fecha_vencimiento_subsidio)}
                       </td>
                       <td className="py-3 px-3 font-mono text-[11px] font-semibold text-zinc-900 tnum whitespace-nowrap">
                         {fmtDate(p.fecha_inicio_obra)}
@@ -850,6 +877,8 @@ export default function MatrizProyectos() {
                     {[
                       ["fecha_ingreso_banco", "Ingreso a Banco"],
                       ["fecha_resolucion_seleccion", "Resolución Selección"],
+                      ["fecha_inicio_subsidio", "Inicio Subsidio"],
+                      ["fecha_vencimiento_subsidio", "Vencimiento Subsidio"],
                       ["fecha_inicio_obra", "Inicio de Obra"],
                       ["fecha_vivienda_piloto", "Vivienda Piloto"],
                       ["fecha_termino_estimada", "Término Estimado"],
@@ -934,6 +963,8 @@ export default function MatrizProyectos() {
                     {[
                       ["Ingreso a Banco", fmtDate(seleccionado.fecha_ingreso_banco)],
                       ["Resolución de Selección", fmtDate(seleccionado.fecha_resolucion_seleccion)],
+                      ["Inicio Subsidio", fmtDate(seleccionado.fecha_inicio_subsidio)],
+                      ["Vencimiento Subsidio", fmtDate(seleccionado.fecha_vencimiento_subsidio)],
                       ["Inicio de Obra", fmtDate(seleccionado.fecha_inicio_obra)],
                       ["Vivienda Piloto", fmtDate(seleccionado.calculados?.fecha_piloto_ef)],
                       ["Término de Obra", fmtDate(seleccionado.calculados?.fecha_termino_ef)],

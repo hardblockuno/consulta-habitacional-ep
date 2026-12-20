@@ -89,14 +89,31 @@ def _calcular_campos_matriz(obj: SeguimientoProyectoMatriz) -> dict:
         if fecha_postventa_ef:
             hitos_candidatos.append(("Cierre Postventa", fecha_postventa_ef))
 
+    if (
+        obj.fecha_vencimiento_subsidio
+        and obj.estado
+        not in (
+            SeguimientoProyectoMatriz.ESTADO_FINALIZADO,
+            SeguimientoProyectoMatriz.ESTADO_PAUSADO,
+        )
+    ):
+        hitos_candidatos.append(("Vencimiento Subsidio", obj.fecha_vencimiento_subsidio))
+
     proximo_hito = ""
     dias_restantes_hito = None
     if hitos_candidatos:
+        hitos_candidatos.sort(key=lambda h: h[1])
         # Prioriza el primer hito futuro, o el último si ya venció
         futuros = [h for h in hitos_candidatos if h[1] >= hoy]
         elegido = futuros[0] if futuros else hitos_candidatos[-1]
         proximo_hito = elegido[0]
         dias_restantes_hito = (elegido[1] - hoy).days
+
+    dias_vencimiento_subsidio = (
+        (obj.fecha_vencimiento_subsidio - hoy).days
+        if obj.fecha_vencimiento_subsidio
+        else None
+    )
 
     return {
         "fecha_piloto_ef": fecha_piloto_ef.isoformat() if fecha_piloto_ef else None,
@@ -106,6 +123,7 @@ def _calcular_campos_matriz(obj: SeguimientoProyectoMatriz) -> dict:
         "plazo_transcurrido_pct": plazo_transcurrido_pct,
         "proximo_hito": proximo_hito,
         "dias_restantes_hito": dias_restantes_hito,
+        "dias_vencimiento_subsidio": dias_vencimiento_subsidio,
     }
 
 
@@ -129,6 +147,8 @@ class SeguimientoProyectoMatrizSerializer(serializers.ModelSerializer):
             "estado_display",
             "fecha_ingreso_banco",
             "fecha_resolucion_seleccion",
+            "fecha_inicio_subsidio",
+            "fecha_vencimiento_subsidio",
             "fecha_inicio_obra",
             "fecha_vivienda_piloto",
             "fecha_termino_estimada",

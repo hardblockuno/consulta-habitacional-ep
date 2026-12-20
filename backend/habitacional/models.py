@@ -1007,6 +1007,8 @@ class SeguimientoProyectoMatriz(TimeStampedModel):
 
     fecha_ingreso_banco = models.DateField(null=True, blank=True)
     fecha_resolucion_seleccion = models.DateField(null=True, blank=True)
+    fecha_inicio_subsidio = models.DateField(null=True, blank=True)
+    fecha_vencimiento_subsidio = models.DateField(null=True, blank=True)
     fecha_inicio_obra = models.DateField(null=True, blank=True)
     fecha_vivienda_piloto = models.DateField(null=True, blank=True)
     fecha_termino_estimada = models.DateField(null=True, blank=True)

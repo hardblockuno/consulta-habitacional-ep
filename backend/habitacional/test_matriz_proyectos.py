@@ -56,10 +56,15 @@ class MatrizProyectosAPITests(APITestCase):
                 "viviendas": 301,
                 "estado": "preparacion",
                 "fecha_resolucion_seleccion": "2027-03-01",
+                "fecha_inicio_subsidio": "2027-03-15",
+                "fecha_vencimiento_subsidio": "2028-12-15",
             },
             format="json",
         )
         self.assertEqual(r_create.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(r_create.data["fecha_inicio_subsidio"], "2027-03-15")
+        self.assertEqual(r_create.data["fecha_vencimiento_subsidio"], "2028-12-15")
+        self.assertIsNotNone(r_create.data["calculados"]["dias_vencimiento_subsidio"])
         self.assertEqual(r_create.data["calculados"]["proximo_hito"], "Selección")
 
         r_sync = self.client.post("/api/matriz-proyectos/sincronizar/")
