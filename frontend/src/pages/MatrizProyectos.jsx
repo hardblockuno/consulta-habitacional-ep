@@ -478,7 +478,7 @@ export default function MatrizProyectos() {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-zinc-200/80 bg-zinc-50/70 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <tr className="border-b border-zinc-200 bg-zinc-50/70 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 [&>th]:border-r [&>th]:border-zinc-200 [&>th:last-child]:border-r-0">
                   <th className="py-3 px-4">Proyecto</th>
                   <th className="py-3 px-3">Estado</th>
                   <th className="py-3 px-3">Selección</th>
@@ -491,7 +491,7 @@ export default function MatrizProyectos() {
                   <th className="py-3 px-4 text-right">Próximo Hito</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 text-xs">
+              <tbody className="divide-y divide-zinc-200/70 text-xs">
                 {filtrados.map((p) => {
                   const est = getEstadoMeta(p.estado);
                   const calc = p.calculados || {};
@@ -501,7 +501,7 @@ export default function MatrizProyectos() {
                     <tr
                       key={p.id}
                       onClick={() => abrirDetalle(p)}
-                      className="hover:bg-zinc-50/80 transition-colors cursor-pointer"
+                      className="hover:bg-zinc-50/80 transition-colors cursor-pointer [&>td]:border-r [&>td]:border-zinc-200/80 [&>td:last-child]:border-r-0"
                     >
                       <td className="py-3 px-4">
                         <div className="font-semibold text-zinc-900">{p.nombre}</div>
