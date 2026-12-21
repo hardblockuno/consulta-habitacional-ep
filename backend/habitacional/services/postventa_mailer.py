@@ -391,6 +391,7 @@ def _enviar_correo_constructora(
 
           <!-- Pie -->
           <div style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 11px; color: #94a3b8; text-align: center; line-height: 1.5;">
+            <img src="https://sigep.lat/plan-social-logo.png" alt="Plan Social · Gestión Habitacional" width="108" style="display: block; margin: 0 auto 10px auto; width: 108px; height: auto; border-radius: 10px;" />
             Notificación automática generada por SIGEP<br>
             Plan Social
           </div>
@@ -557,7 +558,8 @@ Entidad Patrocinante Habitacional
         <p style="font-size: 12px; color: #64748b; line-height: 1.5;">
           <em>Puede consultar el avance de su solicitud en cualquier momento ingresando su RUT en la pestaña <strong>"Consultar por RUT"</strong> de la plataforma.</em>
         </p>
-        <div style="border-top: 1px solid #e2e8f0; margin-top: 20px; padding-top: 12px; font-size: 11px; color: #94a3b8; text-align: center;">
+        <div style="border-top: 1px solid #e2e8f0; margin-top: 20px; padding-top: 14px; font-size: 11px; color: #94a3b8; text-align: center;">
+          <img src="https://sigep.lat/plan-social-logo.png" alt="Plan Social · Gestión Habitacional" width="100" style="display: block; margin: 0 auto 8px auto; width: 100px; height: auto; border-radius: 10px;" />
           Plan Social · Entidad Patrocinante Habitacional
         </div>
       </div>
