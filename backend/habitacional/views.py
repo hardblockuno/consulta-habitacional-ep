@@ -917,7 +917,8 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
         from .services.postventa_mailer import enviar_ticket_a_constructora
 
         ticket = TicketPostventa.objects.prefetch_related("items").get(pk=self.get_object().pk)
-        forzar = bool(request.data.get("forzar", False))
+        raw_forzar = request.data.get("forzar", False)
+        forzar = str(raw_forzar).strip().lower() in {"1", "true", "si", "yes"} if isinstance(raw_forzar, str) else bool(raw_forzar)
         if ticket.despachado_constructora and not forzar:
             return Response(
                 {"detail": "Este ticket ya fue despachado a la constructora. Confirma el reenvío si deseas enviarlo nuevamente."},
@@ -926,7 +927,11 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
 
         destinatarios = request.data.get("destinatarios")
         destinatario = request.data.get("destinatario")
-        cc = request.data.get("cc")
+        if hasattr(request.data, "getlist") and "cc" in request.data:
+            cc_vals = request.data.getlist("cc")
+            cc = cc_vals if len(cc_vals) > 1 else cc_vals[0]
+        else:
+            cc = request.data.get("cc")
         destino_final = destinatarios if destinatarios else (str(destinatario or "").strip() or None)
         comentario_ep = str(request.data.get("comentario_ep") or "").strip()
         perfil = getattr(request.user, "perfil", None)
@@ -936,6 +941,22 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
             or request.user.username
         )
 
+        adjuntos_extra = []
+        archivos = list(request.FILES.getlist("adjuntos"))
+        if not archivos and "adjunto" in request.FILES:
+            archivos = [request.FILES["adjunto"]]
+        total_bytes = 0
+        for f in archivos:
+            total_bytes += getattr(f, "size", 0) or 0
+            if total_bytes > 18 * 1024 * 1024:
+                return Response(
+                    {"detail": "Los archivos adjuntos superan el límite máximo permitido (18 MB en total)."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            nombre = os.path.basename(getattr(f, "name", "Documento_Adjunto") or "Documento_Adjunto")
+            mime = getattr(f, "content_type", None) or "application/octet-stream"
+            adjuntos_extra.append((nombre, f.read(), mime))
+
         try:
             enviar_ticket_a_constructora(
                 ticket,
@@ -943,6 +964,7 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
                 cc=cc,
                 comentario_ep=comentario_ep,
                 profesional=profesional,
+                adjuntos_extra=adjuntos_extra,
             )
         except Exception as exc:
             logger.exception("Error despachando ticket %s a constructora: %s", ticket.codigo, exc)

@@ -5,6 +5,7 @@ import {
   LayoutGrid,
   List,
   Mail,
+  Paperclip,
   RefreshCw,
   Search,
   Send,
@@ -586,6 +587,7 @@ function ModalGestionTicket({ ticket, constructoras = [], onClose, onGuardado, o
     return ccIniciales.filter((e) => !catalogo.has(e.toLowerCase())).join(", ");
   });
   const [comentarioDespacho, setComentarioDespacho] = useState("");
+  const [archivosAdjuntos, setArchivosAdjuntos] = useState([]);
   const [mensajeExito, setMensajeExito] = useState("");
   const [errorDespacho, setErrorDespacho] = useState("");
 
@@ -621,16 +623,29 @@ function ModalGestionTicket({ ticket, constructoras = [], onClose, onGuardado, o
     setErrorDespacho("");
     setMensajeExito("");
     try {
-      const res = await api.post(
-        `/postventa/tickets/${ticket.id}/despachar_constructora/`,
-        {
+      let payload;
+      if (archivosAdjuntos.length > 0) {
+        const fd = new FormData();
+        fd.append("destinatario", correoPara.trim());
+        listaCcFinal.forEach((email) => fd.append("cc", email));
+        fd.append("comentario_ep", comentarioDespacho.trim());
+        fd.append("forzar", forzar ? "true" : "false");
+        archivosAdjuntos.forEach((file) => fd.append("adjuntos", file));
+        payload = fd;
+      } else {
+        payload = {
           destinatario: correoPara.trim(),
           cc: listaCcFinal,
           comentario_ep: comentarioDespacho.trim(),
           forzar,
-        }
+        };
+      }
+      const res = await api.post(
+        `/postventa/tickets/${ticket.id}/despachar_constructora/`,
+        payload
       );
       setEstado(res.data.estado);
+      setArchivosAdjuntos([]);
       setMensajeExito(
         `Visto bueno registrado y enviado por correo a ${
           res.data.correo_constructora_destino || "la constructora"
@@ -1016,6 +1031,68 @@ function ModalGestionTicket({ ticket, constructoras = [], onClose, onGuardado, o
                     onChange={(e) => setComentarioDespacho(e.target.value)}
                     className="mt-1 min-h-[42px] sm:min-h-[34px] w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-base sm:text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
                   />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-[11px] font-medium text-slate-600">
+                      Adjuntar documentos (Acta PDF, Word, etc.)
+                    </label>
+                    {archivosAdjuntos.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setArchivosAdjuntos([])}
+                        className="text-[11px] text-slate-500 hover:text-slate-800 underline cursor-pointer"
+                      >
+                        Quitar todos
+                      </button>
+                    )}
+                  </div>
+                  <label className="mt-1 flex items-center justify-center gap-1.5 rounded border border-dashed border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-slate-900 hover:bg-slate-50 transition-colors cursor-pointer">
+                    <Paperclip size={13} className="text-slate-500" />
+                    <span>Seleccionar PDF, Word o archivos...</span>
+                    <input
+                      type="file"
+                      multiple
+                      accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
+                      onChange={(e) => {
+                        const nuevos = Array.from(e.target.files || []);
+                        if (nuevos.length > 0) {
+                          setArchivosAdjuntos((prev) => [...prev, ...nuevos]);
+                        }
+                        e.target.value = "";
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                  {archivosAdjuntos.length > 0 && (
+                    <div className="mt-1.5 space-y-1">
+                      {archivosAdjuntos.map((file, idx) => (
+                        <div
+                          key={`${file.name}-${idx}`}
+                          className="flex items-center justify-between gap-2 rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px]"
+                        >
+                          <span className="inline-flex items-center gap-1.5 text-slate-800 truncate">
+                            <FileText size={12} className="shrink-0 text-slate-500" />
+                            <span className="truncate font-medium">{file.name}</span>
+                            <span className="text-slate-400 font-mono shrink-0">
+                              ({(file.size / 1024).toFixed(0)} KB)
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setArchivosAdjuntos((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                            title="Quitar archivo"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 

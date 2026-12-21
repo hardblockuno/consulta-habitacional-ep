@@ -197,7 +197,13 @@ def _normalizar_destinatarios(destinatario) -> list[str]:
 
 
 def _enviar_correo_constructora(
-    ticket, destinatario=None, cc=None, comentario_ep="", profesional="", es_respaldo_ep=False
+    ticket,
+    destinatario=None,
+    cc=None,
+    comentario_ep="",
+    profesional="",
+    es_respaldo_ep=False,
+    adjuntos_extra=None,
 ):
     destinatarios = _normalizar_destinatarios(destinatario)
     if not destinatarios:
@@ -421,6 +427,11 @@ def _enviar_correo_constructora(
         if adj:
             adjuntos.append(adj)
 
+    if adjuntos_extra:
+        for item_adj in adjuntos_extra:
+            if item_adj and len(item_adj) == 3:
+                adjuntos.append(item_adj)
+
     enviado_resend = _enviar_via_resend_api(
         remitente=remitente,
         destinatarios=destinatarios,
@@ -449,7 +460,9 @@ def _enviar_correo_constructora(
     return destinatario_str
 
 
-def enviar_ticket_a_constructora(ticket, destinatario=None, cc=None, comentario_ep="", profesional=""):
+def enviar_ticket_a_constructora(
+    ticket, destinatario=None, cc=None, comentario_ep="", profesional="", adjuntos_extra=None
+):
     """
     Envía el ticket validado por el equipo técnico hacia la constructora
     y registra la trazabilidad de despacho en el modelo TicketPostventa.
@@ -462,6 +475,7 @@ def enviar_ticket_a_constructora(ticket, destinatario=None, cc=None, comentario_
         cc=cc,
         comentario_ep=comentario_ep,
         profesional=profesional,
+        adjuntos_extra=adjuntos_extra,
     )
     ticket.despachado_constructora = True
     ticket.fecha_despacho_constructora = timezone.now()

@@ -513,3 +513,46 @@ class TicketPostventaAPITests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ["brianpoblete2021@gmail.com"])
         self.assertEqual(mail.outbox[0].cc, ["emorales@cimol.cl", "elagos@cimol.cl"])
+
+    def test_despacho_con_acta_pdf_adjunta(self):
+        from django.contrib.auth.models import User
+        from django.core import mail
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        admin = User.objects.create_user(username="tecnico_adj", password="x", is_staff=True)
+        ticket = TicketPostventa.objects.create(
+            rut="15.333.444-5",
+            nombre="María López",
+            telefono="+56999998888",
+            recinto="Cocina",
+            descripcion="Puerta de mueble descuadrada",
+        )
+        acta_pdf = SimpleUploadedFile(
+            "Acta_Resolucion_Caso.pdf",
+            b"%PDF-1.4\n%Acta de prueba\n",
+            content_type="application/pdf",
+        )
+        self.client.force_authenticate(user=admin)
+        mail.outbox = []
+        with override_settings(
+            RESEND_API_KEY="",
+            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        ):
+            resp = self.client.post(
+                f"/api/postventa/tickets/{ticket.id}/despachar_constructora/",
+                {
+                    "destinatario": "brianpoblete2021@gmail.com",
+                    "cc": ["emorales@cimol.cl", "elagos@cimol.cl"],
+                    "comentario_ep": "Se adjunta acta de resolución para firma en terreno.",
+                    "forzar": "false",
+                    "adjuntos": acta_pdf,
+                },
+                format="multipart",
+            )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["brianpoblete2021@gmail.com"])
+        self.assertEqual(mail.outbox[0].cc, ["emorales@cimol.cl", "elagos@cimol.cl"])
+        nombres_adj = [att[0] for att in mail.outbox[0].attachments]
+        self.assertIn("Acta_Resolucion_Caso.pdf", nombres_adj)
