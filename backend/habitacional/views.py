@@ -924,7 +924,9 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        destinatario = str(request.data.get("destinatario") or "").strip()
+        destinatarios = request.data.get("destinatarios")
+        destinatario = request.data.get("destinatario")
+        destino_final = destinatarios if destinatarios else (str(destinatario or "").strip() or None)
         comentario_ep = str(request.data.get("comentario_ep") or "").strip()
         perfil = getattr(request.user, "perfil", None)
         profesional = (
@@ -936,7 +938,7 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
         try:
             enviar_ticket_a_constructora(
                 ticket,
-                destinatario=destinatario or None,
+                destinatario=destino_final,
                 comentario_ep=comentario_ep,
                 profesional=profesional,
             )

@@ -172,15 +172,38 @@ def _enviar_notificaciones_worker(ticket_id):
             )
 
 
+def _normalizar_destinatarios(destinatario) -> list[str]:
+    """Acepta string (separado por comas/punto y coma) o lista de correos y devuelve lista única limpia."""
+    raw_items = []
+    if isinstance(destinatario, (list, tuple, set)):
+        for item in destinatario:
+            if item:
+                raw_items.extend(str(item).replace(";", ",").split(","))
+    elif destinatario:
+        raw_items.extend(str(destinatario).replace(";", ",").split(","))
+
+    limpios = []
+    vistos = set()
+    for item in raw_items:
+        email = item.strip()
+        if email and "@" in email:
+            key = email.lower()
+            if key not in vistos:
+                vistos.add(key)
+                limpios.append(email)
+    return limpios
+
+
 def _enviar_correo_constructora(
     ticket, destinatario=None, comentario_ep="", profesional="", es_respaldo_ep=False
 ):
-    destinatario = (
-        (destinatario or "").strip()
-        or getattr(settings, "CONSTRUCTORA_EMAIL_DEFAULT", "lucas.villar997@gmail.com")
-    )
-    if not destinatario:
+    destinatarios = _normalizar_destinatarios(destinatario)
+    if not destinatarios:
+        default_email = (getattr(settings, "CONSTRUCTORA_EMAIL_DEFAULT", "lucas.villar997@gmail.com") or "").strip()
+        destinatarios = _normalizar_destinatarios(default_email)
+    if not destinatarios:
         raise ValueError("No hay correo de constructora configurado.")
+    destinatario_str = ", ".join(destinatarios)[:500]
 
     es_urgente = ticket.urgencia == "urgente"
     prefijo_urgencia = "[URGENTE] " if es_urgente else ""
@@ -391,7 +414,7 @@ def _enviar_correo_constructora(
 
     enviado_resend = _enviar_via_resend_api(
         remitente=remitente,
-        destinatarios=[destinatario],
+        destinatarios=destinatarios,
         asunto=asunto,
         cuerpo_texto=cuerpo_texto,
         cuerpo_html=cuerpo_html,
@@ -402,7 +425,7 @@ def _enviar_correo_constructora(
             subject=asunto,
             body=cuerpo_texto,
             from_email=remitente,
-            to=[destinatario],
+            to=destinatarios,
         )
         email.attach_alternative(cuerpo_html, "text/html")
         for nombre_adj, contenido_adj, mime_adj in adjuntos:
@@ -410,9 +433,9 @@ def _enviar_correo_constructora(
         email.send(fail_silently=False)
 
     logger.info(
-        f"[POSTVENTA MAILER] Correo para constructora enviado con éxito a {destinatario} para ticket {ticket.codigo}"
+        f"[POSTVENTA MAILER] Correo para constructora enviado con éxito a {destinatario_str} para ticket {ticket.codigo}"
     )
-    return destinatario
+    return destinatario_str
 
 
 def enviar_ticket_a_constructora(ticket, destinatario=None, comentario_ep="", profesional=""):

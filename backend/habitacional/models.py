@@ -378,7 +378,7 @@ class TicketPostventa(TimeStampedModel):
     despachado_constructora = models.BooleanField(default=False, db_index=True)
     fecha_despacho_constructora = models.DateTimeField(null=True, blank=True)
     despachado_por = models.CharField(max_length=150, blank=True)
-    correo_constructora_destino = models.EmailField(max_length=254, blank=True)
+    correo_constructora_destino = models.CharField(max_length=500, blank=True)
 
     class Meta:
         ordering = ["-creado_en"]

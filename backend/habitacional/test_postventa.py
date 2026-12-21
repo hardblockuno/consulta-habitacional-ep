@@ -475,3 +475,46 @@ class TicketPostventaAPITests(TestCase):
         self.assertIn("familia@ejemplo.cl", destinatarios)
         respaldo_msg = next(m for m in mail.outbox if "postventasplansocial@gmail.com" in m.to)
         self.assertIn("[RESPALDO EP]", respaldo_msg.subject)
+
+    def test_despacho_simultaneo_multiples_correos_constructora(self):
+        from django.contrib.auth.models import User
+        from django.core import mail
+        from django.test import override_settings
+
+        admin = User.objects.create_user(username="tecnico_multi", password="x", is_staff=True)
+        ticket = TicketPostventa.objects.create(
+            rut="14.222.333-4",
+            nombre="Juan Pérez",
+            telefono="+56988887777",
+            recinto="Baño",
+            descripcion="Filtración en ducha",
+        )
+        self.client.force_authenticate(user=admin)
+        mail.outbox = []
+        with override_settings(
+            RESEND_API_KEY="",
+            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        ):
+            resp = self.client.post(
+                f"/api/postventa/tickets/{ticket.id}/despachar_constructora/",
+                {
+                    "destinatarios": [
+                        "emorales@cimol.cl",
+                        "brianpoblete2021@gmail.com",
+                        "elagos@cimol.cl",
+                    ],
+                    "comentario_ep": "Despacho simultáneo a 3 correos",
+                },
+                format="json",
+            )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(resp.data["despachado_constructora"])
+        self.assertEqual(
+            resp.data["correo_constructora_destino"],
+            "emorales@cimol.cl, brianpoblete2021@gmail.com, elagos@cimol.cl",
+        )
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(
+            mail.outbox[0].to,
+            ["emorales@cimol.cl", "brianpoblete2021@gmail.com", "elagos@cimol.cl"],
+        )
