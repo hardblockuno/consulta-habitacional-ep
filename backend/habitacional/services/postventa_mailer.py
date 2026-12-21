@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 def _enviar_via_resend_api(
-    remitente, destinatarios, asunto, cuerpo_texto, cuerpo_html, adjuntos=None
+    remitente, destinatarios, asunto, cuerpo_texto, cuerpo_html, adjuntos=None, cc=None
 ):
     """
     Envía correo transaccional usando la API HTTPS de Resend (puerto 443),
@@ -31,6 +31,8 @@ def _enviar_via_resend_api(
         "text": cuerpo_texto,
         "html": cuerpo_html,
     }
+    if cc:
+        payload["cc"] = cc
     if adjuntos:
         payload["attachments"] = [
             {
@@ -195,7 +197,7 @@ def _normalizar_destinatarios(destinatario) -> list[str]:
 
 
 def _enviar_correo_constructora(
-    ticket, destinatario=None, comentario_ep="", profesional="", es_respaldo_ep=False
+    ticket, destinatario=None, cc=None, comentario_ep="", profesional="", es_respaldo_ep=False
 ):
     destinatarios = _normalizar_destinatarios(destinatario)
     if not destinatarios:
@@ -203,7 +205,13 @@ def _enviar_correo_constructora(
         destinatarios = _normalizar_destinatarios(default_email)
     if not destinatarios:
         raise ValueError("No hay correo de constructora configurado.")
-    destinatario_str = ", ".join(destinatarios)[:500]
+
+    to_set = {d.lower() for d in destinatarios}
+    cc_list = [e for e in _normalizar_destinatarios(cc) if e.lower() not in to_set]
+    destinatario_str = ", ".join(destinatarios)
+    if cc_list:
+        destinatario_str = f"{destinatario_str} (CC: {', '.join(cc_list)})"
+    destinatario_str = destinatario_str[:500]
 
     es_urgente = ticket.urgencia == "urgente"
     prefijo_urgencia = "[URGENTE] " if es_urgente else ""
@@ -419,6 +427,7 @@ def _enviar_correo_constructora(
         cuerpo_texto=cuerpo_texto,
         cuerpo_html=cuerpo_html,
         adjuntos=adjuntos,
+        cc=cc_list,
     )
     if not enviado_resend:
         email = EmailMultiAlternatives(
@@ -426,6 +435,7 @@ def _enviar_correo_constructora(
             body=cuerpo_texto,
             from_email=remitente,
             to=destinatarios,
+            cc=cc_list,
         )
         email.attach_alternative(cuerpo_html, "text/html")
         for nombre_adj, contenido_adj, mime_adj in adjuntos:
@@ -438,7 +448,7 @@ def _enviar_correo_constructora(
     return destinatario_str
 
 
-def enviar_ticket_a_constructora(ticket, destinatario=None, comentario_ep="", profesional=""):
+def enviar_ticket_a_constructora(ticket, destinatario=None, cc=None, comentario_ep="", profesional=""):
     """
     Envía el ticket validado por el equipo técnico hacia la constructora
     y registra la trazabilidad de despacho en el modelo TicketPostventa.
@@ -448,6 +458,7 @@ def enviar_ticket_a_constructora(ticket, destinatario=None, comentario_ep="", pr
     correo_final = _enviar_correo_constructora(
         ticket,
         destinatario=destinatario,
+        cc=cc,
         comentario_ep=comentario_ep,
         profesional=profesional,
     )

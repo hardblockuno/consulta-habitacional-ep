@@ -498,12 +498,9 @@ class TicketPostventaAPITests(TestCase):
             resp = self.client.post(
                 f"/api/postventa/tickets/{ticket.id}/despachar_constructora/",
                 {
-                    "destinatarios": [
-                        "emorales@cimol.cl",
-                        "brianpoblete2021@gmail.com",
-                        "elagos@cimol.cl",
-                    ],
-                    "comentario_ep": "Despacho simultáneo a 3 correos",
+                    "destinatario": "brianpoblete2021@gmail.com",
+                    "cc": ["emorales@cimol.cl", "elagos@cimol.cl"],
+                    "comentario_ep": "Despacho con Para y CC",
                 },
                 format="json",
             )
@@ -511,10 +508,8 @@ class TicketPostventaAPITests(TestCase):
         self.assertTrue(resp.data["despachado_constructora"])
         self.assertEqual(
             resp.data["correo_constructora_destino"],
-            "emorales@cimol.cl, brianpoblete2021@gmail.com, elagos@cimol.cl",
+            "brianpoblete2021@gmail.com (CC: emorales@cimol.cl, elagos@cimol.cl)",
         )
         self.assertEqual(len(mail.outbox), 1)
-        self.assertEqual(
-            mail.outbox[0].to,
-            ["emorales@cimol.cl", "brianpoblete2021@gmail.com", "elagos@cimol.cl"],
-        )
+        self.assertEqual(mail.outbox[0].to, ["brianpoblete2021@gmail.com"])
+        self.assertEqual(mail.outbox[0].cc, ["emorales@cimol.cl", "elagos@cimol.cl"])

@@ -926,6 +926,7 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
 
         destinatarios = request.data.get("destinatarios")
         destinatario = request.data.get("destinatario")
+        cc = request.data.get("cc")
         destino_final = destinatarios if destinatarios else (str(destinatario or "").strip() or None)
         comentario_ep = str(request.data.get("comentario_ep") or "").strip()
         perfil = getattr(request.user, "perfil", None)
@@ -939,6 +940,7 @@ class TicketPostventaViewSet(viewsets.ModelViewSet):
             enviar_ticket_a_constructora(
                 ticket,
                 destinatario=destino_final,
+                cc=cc,
                 comentario_ep=comentario_ep,
                 profesional=profesional,
             )

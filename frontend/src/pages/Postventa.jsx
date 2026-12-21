@@ -563,35 +563,48 @@ function ModalGestionTicket({ ticket, constructoras = [], onClose, onGuardado, o
   const [guardando, setGuardando] = useState(false);
   const [eliminando, setEliminando] = useState(false);
   const [despachando, setDespachando] = useState(false);
-  const correosIniciales = String(ticket.correo_constructora_destino || "")
+  const rawDestino = String(ticket.correo_constructora_destino || "");
+  const [paraRaw, ccRaw] = rawDestino.split("(CC:");
+  const paraInicial = (paraRaw || "").split(",")[0]?.trim() || "";
+  const ccIniciales = (ccRaw || "")
+    .replace(")", "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  const [correosSeleccionados, setCorreosSeleccionados] = useState(() => {
-    const catalogo = new Set(constructoras.map((c) => c.email.toLowerCase()));
-    return correosIniciales.filter((e) => catalogo.has(e.toLowerCase()));
+
+  const [correoPara, setCorreoPara] = useState(paraInicial);
+  const [modoParaManual, setModoParaManual] = useState(() => {
+    if (!paraInicial) return false;
+    return !constructoras.some((c) => c.email.toLowerCase() === paraInicial.toLowerCase());
   });
-  const [correosManuales, setCorreosManuales] = useState(() => {
+  const [ccSeleccionados, setCcSeleccionados] = useState(() => {
     const catalogo = new Set(constructoras.map((c) => c.email.toLowerCase()));
-    return correosIniciales.filter((e) => !catalogo.has(e.toLowerCase())).join(", ");
+    return ccIniciales.filter((e) => catalogo.has(e.toLowerCase()));
+  });
+  const [ccManuales, setCcManuales] = useState(() => {
+    const catalogo = new Set(constructoras.map((c) => c.email.toLowerCase()));
+    return ccIniciales.filter((e) => !catalogo.has(e.toLowerCase())).join(", ");
   });
   const [comentarioDespacho, setComentarioDespacho] = useState("");
   const [mensajeExito, setMensajeExito] = useState("");
   const [errorDespacho, setErrorDespacho] = useState("");
 
-  const toggleCorreoSeleccionado = (email) => {
-    setCorreosSeleccionados((prev) =>
+  const toggleCc = (email) => {
+    setCcSeleccionados((prev) =>
       prev.includes(email) ? prev.filter((item) => item !== email) : [...prev, email]
     );
   };
 
-  const listaDestinatariosFinal = (() => {
-    const manuales = correosManuales
+  const listaCcFinal = (() => {
+    const paraLower = correoPara.trim().toLowerCase();
+    const manuales = ccManuales
       .replace(/;/g, ",")
       .split(",")
       .map((s) => s.trim())
       .filter((s) => s.includes("@"));
-    return Array.from(new Set([...correosSeleccionados, ...manuales]));
+    return Array.from(new Set([...ccSeleccionados, ...manuales])).filter(
+      (e) => e.toLowerCase() !== paraLower
+    );
   })();
 
   // Cerrar rápido con tecla Escape en escritorio
@@ -611,8 +624,8 @@ function ModalGestionTicket({ ticket, constructoras = [], onClose, onGuardado, o
       const res = await api.post(
         `/postventa/tickets/${ticket.id}/despachar_constructora/`,
         {
-          destinatarios: listaDestinatariosFinal,
-          destinatario: listaDestinatariosFinal.join(", "),
+          destinatario: correoPara.trim(),
+          cc: listaCcFinal,
           comentario_ep: comentarioDespacho.trim(),
           forzar,
         }
@@ -893,61 +906,102 @@ function ModalGestionTicket({ ticket, constructoras = [], onClose, onGuardado, o
 
               <div className="space-y-2.5">
                 <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                    Para:
+                  </label>
+                  <select
+                    value={modoParaManual ? "__manual__" : correoPara}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === "__manual__") {
+                        setModoParaManual(true);
+                        setCorreoPara("");
+                      } else {
+                        setModoParaManual(false);
+                        setCorreoPara(val);
+                      }
+                    }}
+                    className="mt-1 min-h-[42px] sm:min-h-[34px] w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-base sm:text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                  >
+                    <option value="">Predeterminado del sistema</option>
+                    {constructoras.map((c) => (
+                      <option key={c.id} value={c.email}>
+                        {c.nombre} ({c.email})
+                      </option>
+                    ))}
+                    <option value="__manual__">Otro correo manual...</option>
+                  </select>
+                  {modoParaManual && (
+                    <input
+                      type="email"
+                      inputMode="email"
+                      placeholder="correo@constructora.cl"
+                      value={correoPara}
+                      onChange={(e) => setCorreoPara(e.target.value)}
+                      className="mt-1.5 min-h-[42px] sm:min-h-[34px] w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-base sm:text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                    />
+                  )}
+                </div>
+
+                <div>
                   <div className="flex items-center justify-between">
-                    <label className="block text-[11px] font-medium text-slate-600">
-                      Destinatarios constructora ({listaDestinatariosFinal.length} selec.)
+                    <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                      CC: ({listaCcFinal.length})
                     </label>
-                    {constructoras.length > 0 && (
+                    {constructoras.filter((c) => c.email.toLowerCase() !== correoPara.trim().toLowerCase()).length > 0 && (
                       <button
                         type="button"
                         onClick={() => {
-                          if (correosSeleccionados.length === constructoras.length) {
-                            setCorreosSeleccionados([]);
+                          const disponibles = constructoras
+                            .filter((c) => c.email.toLowerCase() !== correoPara.trim().toLowerCase())
+                            .map((c) => c.email);
+                          if (ccSeleccionados.length >= disponibles.length) {
+                            setCcSeleccionados([]);
                           } else {
-                            setCorreosSeleccionados(constructoras.map((c) => c.email));
+                            setCcSeleccionados(disponibles);
                           }
                         }}
                         className="text-[11px] font-medium text-slate-600 hover:text-slate-900 underline cursor-pointer"
                       >
-                        {correosSeleccionados.length === constructoras.length
-                          ? "Limpiar selección"
-                          : "Seleccionar todos"}
+                        {ccSeleccionados.length > 0 ? "Limpiar CC" : "Marcar todos"}
                       </button>
                     )}
                   </div>
 
                   {constructoras.length > 0 && (
-                    <div className="mt-1.5 max-h-36 overflow-y-auto space-y-1 rounded border border-slate-200 bg-white p-1.5">
-                      {constructoras.map((c) => {
-                        const checked = correosSeleccionados.includes(c.email);
-                        return (
-                          <label
-                            key={c.id}
-                            className={`flex items-center gap-2 rounded px-2 py-1 text-xs cursor-pointer transition-colors ${
-                              checked ? "bg-emerald-50 text-emerald-950" : "hover:bg-slate-50 text-slate-700"
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleCorreoSeleccionado(c.email)}
-                              className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-                            />
-                            <span className="font-medium truncate">{c.nombre}</span>
-                            <span className="ml-auto font-mono text-[11px] text-slate-500 truncate">
-                              {c.email}
-                            </span>
-                          </label>
-                        );
-                      })}
+                    <div className="mt-1 max-h-32 overflow-y-auto space-y-1 rounded border border-slate-200 bg-white p-1.5">
+                      {constructoras
+                        .filter((c) => c.email.toLowerCase() !== correoPara.trim().toLowerCase())
+                        .map((c) => {
+                          const checked = ccSeleccionados.includes(c.email);
+                          return (
+                            <label
+                              key={c.id}
+                              className={`flex items-center gap-2 rounded px-2 py-1 text-xs cursor-pointer transition-colors ${
+                                checked ? "bg-emerald-50 text-emerald-950" : "hover:bg-slate-50 text-slate-700"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleCc(c.email)}
+                                className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                              />
+                              <span className="font-medium truncate">{c.nombre}</span>
+                              <span className="ml-auto font-mono text-[11px] text-slate-500 truncate">
+                                {c.email}
+                              </span>
+                            </label>
+                          );
+                        })}
                     </div>
                   )}
 
                   <input
                     type="text"
-                    placeholder="Otros correos manuales separados por coma (opcional)"
-                    value={correosManuales}
-                    onChange={(e) => setCorreosManuales(e.target.value)}
+                    placeholder="CC adicionales separados por coma (opcional)"
+                    value={ccManuales}
+                    onChange={(e) => setCcManuales(e.target.value)}
                     className="mt-1.5 min-h-[38px] sm:min-h-[32px] w-full rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
                   />
                 </div>
