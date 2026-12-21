@@ -513,6 +513,7 @@ class TicketPostventaAPITests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ["brianpoblete2021@gmail.com"])
         self.assertEqual(mail.outbox[0].cc, ["emorales@cimol.cl", "elagos@cimol.cl"])
+        self.assertEqual(mail.outbox[0].reply_to, ["postventasplansocial@gmail.com"])
 
     def test_despacho_con_acta_pdf_adjunta(self):
         from django.contrib.auth.models import User
@@ -554,5 +555,6 @@ class TicketPostventaAPITests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ["brianpoblete2021@gmail.com"])
         self.assertEqual(mail.outbox[0].cc, ["emorales@cimol.cl", "elagos@cimol.cl"])
+        self.assertEqual(mail.outbox[0].reply_to, ["postventasplansocial@gmail.com"])
         nombres_adj = [att[0] for att in mail.outbox[0].attachments]
         self.assertIn("Acta_Resolucion_Caso.pdf", nombres_adj)

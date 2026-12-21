@@ -13,8 +13,16 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 
+def _get_reply_to_email() -> str:
+    return (
+        getattr(settings, "EP_POSTVENTA_RESPALDO_EMAIL", "")
+        or os.getenv("EP_POSTVENTA_RESPALDO_EMAIL", "")
+        or "postventasplansocial@gmail.com"
+    ).strip()
+
+
 def _enviar_via_resend_api(
-    remitente, destinatarios, asunto, cuerpo_texto, cuerpo_html, adjuntos=None, cc=None
+    remitente, destinatarios, asunto, cuerpo_texto, cuerpo_html, adjuntos=None, cc=None, reply_to=None
 ):
     """
     Envía correo transaccional usando la API HTTPS de Resend (puerto 443),
@@ -33,6 +41,8 @@ def _enviar_via_resend_api(
     }
     if cc:
         payload["cc"] = cc
+    if reply_to:
+        payload["reply_to"] = reply_to if isinstance(reply_to, list) else [reply_to]
     if adjuntos:
         payload["attachments"] = [
             {
@@ -432,6 +442,7 @@ def _enviar_correo_constructora(
             if item_adj and len(item_adj) == 3:
                 adjuntos.append(item_adj)
 
+    reply_to_email = _get_reply_to_email()
     enviado_resend = _enviar_via_resend_api(
         remitente=remitente,
         destinatarios=destinatarios,
@@ -440,6 +451,7 @@ def _enviar_correo_constructora(
         cuerpo_html=cuerpo_html,
         adjuntos=adjuntos,
         cc=cc_list,
+        reply_to=reply_to_email,
     )
     if not enviado_resend:
         email = EmailMultiAlternatives(
@@ -448,6 +460,7 @@ def _enviar_correo_constructora(
             from_email=remitente,
             to=destinatarios,
             cc=cc_list,
+            reply_to=[reply_to_email] if reply_to_email else None,
         )
         email.attach_alternative(cuerpo_html, "text/html")
         for nombre_adj, contenido_adj, mime_adj in adjuntos:
@@ -586,12 +599,14 @@ Entidad Patrocinante Habitacional
         "DEFAULT_FROM_EMAIL",
         "SIGEP Postventa <postventa@sigep.lat>",
     )
+    reply_to_email = _get_reply_to_email()
     enviado_resend = _enviar_via_resend_api(
         remitente=remitente,
         destinatarios=[ticket.email.strip()],
         asunto=asunto,
         cuerpo_texto=cuerpo_texto,
         cuerpo_html=cuerpo_html,
+        reply_to=reply_to_email,
     )
     if not enviado_resend:
         email = EmailMultiAlternatives(
@@ -599,6 +614,7 @@ Entidad Patrocinante Habitacional
             body=cuerpo_texto,
             from_email=remitente,
             to=[ticket.email.strip()],
+            reply_to=[reply_to_email] if reply_to_email else None,
         )
         email.attach_alternative(cuerpo_html, "text/html")
         email.send(fail_silently=False)
