@@ -70,7 +70,13 @@ async function svgToHighResPng(svgEl, scale = 3) {
  * GRÁFICOS SVG VECTORIALES DE ALTA PRECISIÓN
  * ==========================================================================*/
 
-function DonutHabilitacionChart({ items, total, aptosPct, svgRef }) {
+function DonutHabilitacionChart({
+  items,
+  total,
+  aptosPct,
+  centerLabel = "Habilitadas",
+  svgRef,
+}) {
   const size = 210;
   const cx = 105;
   const cy = 105;
@@ -134,7 +140,7 @@ function DonutHabilitacionChart({ items, total, aptosPct, svgRef }) {
           fill="#71717a"
           fontFamily="system-ui, -apple-system, sans-serif"
         >
-          Habilitadas ({total})
+          {centerLabel} ({total})
         </text>
       </svg>
 
@@ -361,8 +367,8 @@ export default function AreaSocialMetricas({
   onIrANomina,
 }) {
   const containerRef = useRef(null);
-  const svgHabilitacionRef = useRef(null);
-  const svgBrechasRef = useRef(null);
+  const svgGeneroRef = useRef(null);
+  const svgEdadesRef = useRef(null);
   const svgRshRef = useRef(null);
   const svgAhorroRef = useRef(null);
   const svgSocialRef = useRef(null);
@@ -378,10 +384,10 @@ export default function AreaSocialMetricas({
 
   const slides = useMemo(
     () => [
-      { id: "resumen", titulo: "Resumen Ejecutivo y Habilitación" },
-      { id: "socioeconomico", titulo: "Análisis Socioeconómico: RSH y Ahorro UF" },
-      { id: "social", titulo: "Análisis Social y Grupos Prioritarios" },
-      { id: "demografia", titulo: "Composición Familiar y Calidad de Registro" },
+      { id: "perfil", titulo: "Perfil Sociodemográfico" },
+      { id: "composicion", titulo: "Composición Familiar y Hogares" },
+      { id: "inclusion", titulo: "Inclusión Social y Grupos Prioritarios" },
+      { id: "territorio", titulo: "Estratificación RSH, Territorio y Ahorro" },
     ],
     []
   );
@@ -444,28 +450,28 @@ export default function AreaSocialMetricas({
     setAvisoLocal("");
     try {
       const [
-        pngHab,
-        pngBrechas,
+        pngGenero,
+        pngEdades,
+        pngDemo,
+        pngSocial,
         pngRsh,
         pngAhorro,
-        pngSocial,
-        pngDemo,
       ] = await Promise.all([
-        svgToHighResPng(svgHabilitacionRef.current, 3),
-        svgToHighResPng(svgBrechasRef.current, 3),
+        svgToHighResPng(svgGeneroRef.current, 3),
+        svgToHighResPng(svgEdadesRef.current, 3),
+        svgToHighResPng(svgDemografiaRef.current, 3),
+        svgToHighResPng(svgSocialRef.current, 3),
         svgToHighResPng(svgRshRef.current, 3),
         svgToHighResPng(svgAhorroRef.current, 3),
-        svgToHighResPng(svgSocialRef.current, 3),
-        svgToHighResPng(svgDemografiaRef.current, 3),
       ]);
 
       const charts = {};
-      if (pngHab) charts.habilitacion = pngHab;
-      if (pngBrechas) charts.brechas = pngBrechas;
+      if (pngGenero) charts.genero = pngGenero;
+      if (pngEdades) charts.edades = pngEdades;
+      if (pngDemo) charts.demografia = pngDemo;
+      if (pngSocial) charts.social = pngSocial;
       if (pngRsh) charts.rsh = pngRsh;
       if (pngAhorro) charts.ahorro = pngAhorro;
-      if (pngSocial) charts.social = pngSocial;
-      if (pngDemo) charts.demografia = pngDemo;
 
       const res = await api.post(
         "/area-social/exportar-metricas-docx/",
@@ -703,7 +709,7 @@ export default function AreaSocialMetricas({
       )}
 
       {/* ====================================================================
-          BLOQUE 1: KPIs EXACTOS + HABILITACIÓN Y BRECHAS
+          BLOQUE 1: PERFIL SOCIODEMOGRÁFICO (KPIs + GÉNERO + ESTRUCTURA ETARIA)
          ==================================================================== */}
       <div className={mostrarSlide(0) ? "space-y-4" : "sr-only"}>
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-zinc-200/70 rounded-xl border border-zinc-200/80 bg-white shadow-2xs">
@@ -717,26 +723,23 @@ export default function AreaSocialMetricas({
               accent: "text-zinc-900",
             },
             {
-              label: "Habilitadas",
-              value: `${kpis.aptos}`,
-              badge: `${kpis.aptos_pct}%`,
-              sub: `${kpis.observados} observadas · ${kpis.bloqueados} bloqueadas`,
-              accent: "text-emerald-700",
-            },
-            {
-              label: "RSH Preferente (≤40%)",
-              value: `${kpis.rsh_preferente}`,
-              badge: `${kpis.rsh_preferente_pct}%`,
-              sub:
-                kpis.rsh_promedio !== null
-                  ? `Promedio efectivo: ${kpis.rsh_promedio}%`
-                  : "Sin tramo promedio",
+              label: "Jefatura Femenina",
+              value: `${kpis.jefatura_femenina ?? 0}`,
+              badge: `${kpis.jefatura_femenina_pct ?? 0}%`,
+              sub: `De ${kpis.total_familias} familias del comité`,
               accent: "text-zinc-900",
             },
             {
-              label: "Ahorro Acumulado",
-              value: formatUf(kpis.ahorro_total_uf),
-              sub: `Brecha: ${formatUf(kpis.brecha_ahorro_uf)}`,
+              label: "Edad Promedio",
+              value: kpis.edad_promedio ? `${kpis.edad_promedio} años` : "—",
+              sub: `${kpis.persona_mayor ?? 0} personas mayores (60+)`,
+              accent: "text-zinc-900",
+            },
+            {
+              label: "Familias con Hijos",
+              value: `${kpis.familias_con_hijos ?? 0}`,
+              badge: `${kpis.familias_con_hijos_pct ?? 0}%`,
+              sub: `${kpis.total_hijos ?? 0} hijos declarados en núcleos`,
               accent: "text-zinc-900",
             },
           ].map((k) => (
@@ -744,7 +747,7 @@ export default function AreaSocialMetricas({
               <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-zinc-500">
                 <span>{k.label}</span>
                 {k.badge && (
-                  <span className="font-mono text-[11px] font-semibold text-emerald-700 tnum">
+                  <span className="font-mono text-[11px] font-semibold text-zinc-700 tnum">
                     {k.badge}
                   </span>
                 )}
@@ -762,16 +765,16 @@ export default function AreaSocialMetricas({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-semibold text-zinc-900">
-                  Semáforo de Habilitación
+                  Distribución por Género y Jefatura
                 </h3>
                 <p className="text-[11px] text-zinc-500">
-                  Distribución exacta del padrón según cumplimiento normativo
+                  Participación femenina y masculina sobre {kpis.total_familias} familias
                 </p>
               </div>
               {onIrANomina && (
                 <button
                   type="button"
-                  onClick={() => onIrANomina("aptos")}
+                  onClick={() => onIrANomina("todos")}
                   className="text-[11px] font-medium text-zinc-600 hover:text-zinc-900 cursor-pointer"
                 >
                   Ver nómina →
@@ -779,33 +782,34 @@ export default function AreaSocialMetricas({
               )}
             </div>
             <DonutHabilitacionChart
-              items={habilitacion}
+              items={social.genero_donut}
               total={kpis.total_familias}
-              aptosPct={kpis.aptos_pct}
-              svgRef={svgHabilitacionRef}
+              aptosPct={kpis.jefatura_femenina_pct ?? 0}
+              centerLabel="Jefatura Fem."
+              svgRef={svgGeneroRef}
             />
           </div>
 
           <div className="rounded-lg border border-zinc-200/80 bg-white p-5 shadow-2xs space-y-3">
             <div>
               <h3 className="text-sm font-semibold text-zinc-900">
-                Brechas Normativas y Operativas
+                Estructura Etaria de Postulantes
               </h3>
               <p className="text-[11px] text-zinc-500">
-                Causales activas que requieren gestión del equipo social
+                Tramos de edad · promedio {kpis.edad_promedio ? `${kpis.edad_promedio} años` : "—"}
               </p>
             </div>
             <HorizontalBarSvgChart
-              items={brechas}
-              barColor="#f59e0b"
-              svgRef={svgBrechasRef}
+              items={social.edades}
+              barColor="#18181b"
+              svgRef={svgEdadesRef}
             />
           </div>
         </div>
       </div>
 
       {/* ====================================================================
-          BLOQUE 2: ANÁLISIS SOCIOECONÓMICO (RSH & AHORRO UF)
+          BLOQUE 2: COMPOSICIÓN FAMILIAR Y HOGARES
          ==================================================================== */}
       <div className={mostrarSlide(1) ? "space-y-4" : "sr-only"}>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -813,10 +817,149 @@ export default function AreaSocialMetricas({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-semibold text-zinc-900">
-                  Distribución por Tramo RSH Efectivo
+                  Tamaño del Grupo Familiar (Integrantes)
                 </h3>
                 <p className="text-[11px] text-zinc-500">
-                  Incluye prevalencia MINVU Conecta ({kpis.minvu_prevalece} casos)
+                  {kpis.total_personas_nucleos} personas totales · Promedio:{" "}
+                  {kpis.promedio_integrantes ?? "—"} int./familia
+                </p>
+              </div>
+              <Users size={16} className="text-zinc-400" />
+            </div>
+            <VerticalColumnSvgChart
+              items={social.integrantes}
+              svgRef={svgDemografiaRef}
+              colorResolver={(item) =>
+                item.label === "Sin dato" ? "#a1a1aa" : "#18181b"
+              }
+            />
+          </div>
+
+          <div className="rounded-lg border border-zinc-200/80 bg-white p-5 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-900">
+                  Estado Civil y Tipología de Hogar
+                </h3>
+                <p className="text-[11px] text-zinc-500">
+                  {kpis.familias_con_hijos ?? 0} familias con hijos ({kpis.familias_con_hijos_pct ?? 0}%) · {kpis.total_hijos ?? 0} hijos
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">
+                  Estado Civil
+                </div>
+                <div className="space-y-1.5">
+                  {(social.estado_civil || []).length === 0 ? (
+                    <div className="text-xs text-zinc-400">Sin datos registrados</div>
+                  ) : (
+                    social.estado_civil.slice(0, 6).map((ec) => (
+                      <div key={ec.label} className="flex justify-between text-xs py-0.5 border-b border-zinc-100 last:border-0">
+                        <span className="text-zinc-700 truncate pr-2">{ec.label}</span>
+                        <span className="font-mono font-semibold text-zinc-900 tnum">
+                          {ec.valor} ({ec.pct}%)
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">
+                  Tipología Familiar
+                </div>
+                <div className="space-y-1.5">
+                  {(social.tipos_familia || []).length === 0 ? (
+                    <div className="text-xs text-zinc-400">Sin tipología declarada</div>
+                  ) : (
+                    social.tipos_familia.slice(0, 6).map((tf) => (
+                      <div key={tf.label} className="flex justify-between text-xs py-0.5 border-b border-zinc-100 last:border-0">
+                        <span className="text-zinc-700 truncate pr-2">{tf.label}</span>
+                        <span className="font-mono font-semibold text-zinc-900 tnum">
+                          {tf.valor} ({tf.pct}%)
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ====================================================================
+          BLOQUE 3: INCLUSIÓN SOCIAL, VULNERABILIDAD Y SÍNTESIS
+         ==================================================================== */}
+      <div className={mostrarSlide(2) ? "space-y-4" : "sr-only"}>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="rounded-lg border border-zinc-200/80 bg-white p-5 shadow-2xs space-y-3">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900">
+                Grupos Prioritarios y Condiciones de Vulnerabilidad
+              </h3>
+              <p className="text-[11px] text-zinc-500">
+                {kpis.casos_especiales} familias ({kpis.casos_especiales_pct}%) con al menos una condición prioritaria
+              </p>
+            </div>
+            <HorizontalBarSvgChart
+              items={social.grupos_prioritarios}
+              barColor="#2563eb"
+              svgRef={svgSocialRef}
+            />
+          </div>
+
+          <div className="rounded-lg border border-zinc-200/80 bg-white p-5 shadow-2xs space-y-3">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900">
+                Síntesis Sociodemográfica del Comité
+              </h3>
+              <p className="text-[11px] text-zinc-500">
+                Lectura ejecutiva con cifras reales para asambleas y presentaciones
+              </p>
+            </div>
+            <div className="rounded-md border border-zinc-200/70 bg-zinc-50/70 p-4 text-xs text-zinc-800 leading-relaxed whitespace-pre-line">
+              {analisis_texto}
+            </div>
+            {social.etnias?.length > 0 && (
+              <div className="pt-1">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
+                  Pueblos Originarios ({kpis.etnia_count ?? 0} familias · {kpis.etnia_pct ?? 0}%)
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {social.etnias.map((et) => (
+                    <span
+                      key={et.label}
+                      className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-800"
+                    >
+                      {et.label}:{" "}
+                      <span className="font-mono font-semibold tnum">{et.valor}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ====================================================================
+          BLOQUE 4: ESTRATIFICACIÓN RSH, TERRITORIO Y AHORRO UF
+         ==================================================================== */}
+      <div className={mostrarSlide(3) ? "space-y-4" : "sr-only"}>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="rounded-lg border border-zinc-200/80 bg-white p-5 shadow-2xs space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-900">
+                  Estratificación Socioeconómica (RSH Efectivo)
+                </h3>
+                <p className="text-[11px] text-zinc-500">
+                  Promedio: {kpis.rsh_promedio ?? "—"}% · Prevalencia MINVU Conecta: {kpis.minvu_prevalece ?? 0} casos
                 </p>
               </div>
               <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-800 tnum">
@@ -839,10 +982,10 @@ export default function AreaSocialMetricas({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-semibold text-zinc-900">
-                  Distribución de Ahorro Habitacional (UF)
+                  Ahorro Habitacional Declarado (UF)
                 </h3>
                 <p className="text-[11px] text-zinc-500">
-                  Promedio: {formatUf(kpis.ahorro_promedio_uf)} · Cumplen mínimo: {kpis.cumplen_ahorro} ({kpis.cumplen_ahorro_pct}%)
+                  Acumulado: {formatUf(kpis.ahorro_total_uf)} · Cumplen: {kpis.cumplen_ahorro} ({kpis.cumplen_ahorro_pct}%)
                 </p>
               </div>
               <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-zinc-800 tnum">
@@ -863,184 +1006,74 @@ export default function AreaSocialMetricas({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs">
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-3">
-              Cumplimiento de Ahorro Mínimo
+          <div className="rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs space-y-3">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+              Territorio y Nacionalidad
             </h4>
-            <div className="space-y-2">
-              {ahorro.estado.map((e) => (
-                <div key={e.label} className="flex items-center justify-between text-xs py-1 border-b border-zinc-100 last:border-0">
-                  <span className="inline-flex items-center gap-2 text-zinc-800 font-medium">
-                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: e.color }} />
-                    {e.label}
-                  </span>
-                  <span className="font-mono font-semibold text-zinc-900 tnum">
-                    {e.valor} ({e.pct}%)
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs">
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-3">
-              Entidades Financieras Registradas
-            </h4>
-            <div className="space-y-2">
-              {ahorro.bancos.map((b) => (
-                <div key={b.label} className="flex items-center justify-between text-xs py-1 border-b border-zinc-100 last:border-0">
-                  <span className="text-zinc-800 font-medium truncate pr-2">{b.label}</span>
-                  <span className="font-mono font-semibold text-zinc-900 tnum">
-                    {b.valor} ({b.pct}%)
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ====================================================================
-          BLOQUE 3: ANÁLISIS SOCIAL DE LAS FAMILIAS Y GRUPOS PRIORITARIOS
-         ==================================================================== */}
-      <div className={mostrarSlide(2) ? "space-y-4" : "sr-only"}>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="rounded-lg border border-zinc-200/80 bg-white p-5 shadow-2xs space-y-3">
-            <div>
-              <h3 className="text-sm font-semibold text-zinc-900">
-                Grupos Prioritarios y Excepciones Normativas
-              </h3>
-              <p className="text-[11px] text-zinc-500">
-                {kpis.casos_especiales} familias ({kpis.casos_especiales_pct}%) con al menos una condición especial
-              </p>
-            </div>
-            <HorizontalBarSvgChart
-              items={social.grupos_prioritarios}
-              barColor="#2563eb"
-              svgRef={svgSocialRef}
-            />
-          </div>
-
-          <div className="rounded-lg border border-zinc-200/80 bg-white p-5 shadow-2xs space-y-3">
-            <div>
-              <h3 className="text-sm font-semibold text-zinc-900">
-                Síntesis de Análisis Social
-              </h3>
-              <p className="text-[11px] text-zinc-500">
-                Diagnóstico automatizado con cifras exactas del comité
-              </p>
-            </div>
-            <div className="rounded-md border border-zinc-200/70 bg-zinc-50/70 p-4 text-xs text-zinc-800 leading-relaxed whitespace-pre-line">
-              {analisis_texto}
-            </div>
-            {social.etnias?.length > 0 && (
-              <div className="pt-1">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
-                  Desglose Pueblos Originarios
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {social.etnias.map((et) => (
-                    <span
-                      key={et.label}
-                      className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-800"
-                    >
-                      {et.label}:{" "}
-                      <span className="font-mono font-semibold tnum">{et.valor}</span>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* ====================================================================
-          BLOQUE 4: COMPOSICIÓN FAMILIAR, DEMOGRAFÍA Y COMPLETITUD
-         ==================================================================== */}
-      <div className={mostrarSlide(3) ? "space-y-4" : "sr-only"}>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="rounded-lg border border-zinc-200/80 bg-white p-5 shadow-2xs space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-zinc-900">
-                  Composición Familiar (Integrantes por Hogar)
-                </h3>
-                <p className="text-[11px] text-zinc-500">
-                  {kpis.total_personas_nucleos} personas totales · Promedio:{" "}
-                  {kpis.promedio_integrantes ?? "—"} int./familia
-                </p>
-              </div>
-              <Users size={16} className="text-zinc-400" />
-            </div>
-            <VerticalColumnSvgChart
-              items={social.integrantes}
-              svgRef={svgDemografiaRef}
-              colorResolver={(item) =>
-                item.label === "Sin dato" ? "#a1a1aa" : "#18181b"
-              }
-            />
-          </div>
-
-          <div className="rounded-lg border border-zinc-200/80 bg-white p-5 shadow-2xs space-y-4">
-            <div>
-              <h3 className="text-sm font-semibold text-zinc-900">
-                Demografía y Calidad de Registro
-              </h3>
-              <p className="text-[11px] text-zinc-500">
-                Edad promedio titular: {kpis.edad_promedio ? `${kpis.edad_promedio} años` : "—"} · Completitud:{" "}
-                {kpis.completitud_pct}%
-              </p>
-            </div>
-
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">
-                  Rango Etario
-                </div>
-                <div className="space-y-1.5">
-                  {social.edades.map((ed) => (
-                    <div key={ed.label} className="flex justify-between text-xs">
-                      <span className="text-zinc-700">{ed.label}</span>
-                      <span className="font-mono font-semibold text-zinc-900 tnum">
-                        {ed.valor} ({ed.pct}%)
-                      </span>
-                    </div>
-                  ))}
+                <div className="text-[11px] font-semibold text-zinc-500 mb-1.5">Comunas</div>
+                <div className="space-y-1">
+                  {(social.comunas || []).length === 0 ? (
+                    <div className="text-xs text-zinc-400">Sin comuna</div>
+                  ) : (
+                    social.comunas.slice(0, 5).map((c) => (
+                      <div key={c.label} className="flex justify-between text-xs">
+                        <span className="text-zinc-700 truncate pr-2">{c.label}</span>
+                        <span className="font-mono font-semibold text-zinc-900 tnum">
+                          {c.valor} ({c.pct}%)
+                        </span>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
-
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">
-                  Género / Sexo
-                </div>
-                <div className="space-y-1.5">
-                  {social.sexo.map((sx) => (
-                    <div key={sx.label} className="flex justify-between text-xs">
-                      <span className="text-zinc-700 truncate pr-2">{sx.label}</span>
-                      <span className="font-mono font-semibold text-zinc-900 tnum">
-                        {sx.valor} ({sx.pct}%)
-                      </span>
-                    </div>
-                  ))}
+                <div className="text-[11px] font-semibold text-zinc-500 mb-1.5">Nacionalidad</div>
+                <div className="space-y-1">
+                  {(social.nacionalidad || []).length === 0 ? (
+                    <div className="text-xs text-zinc-400">Sin dato</div>
+                  ) : (
+                    social.nacionalidad.slice(0, 5).map((n) => (
+                      <div key={n.label} className="flex justify-between text-xs">
+                        <span className="text-zinc-700 truncate pr-2">{n.label}</span>
+                        <span className="font-mono font-semibold text-zinc-900 tnum">
+                          {n.valor} ({n.pct}%)
+                        </span>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
             </div>
+          </div>
 
-            <div className="border-t border-zinc-100 pt-3">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">
-                Datos Pendientes de Completar
-              </div>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-                {completitud.map((c) => (
-                  <div key={c.label} className="flex justify-between text-xs">
-                    <span className="text-zinc-600 truncate pr-2">{c.label}</span>
-                    <span className="font-mono font-semibold text-zinc-900 tnum">
-                      {c.valor}
-                    </span>
+          <div className="rounded-lg border border-zinc-200/80 bg-white p-4 shadow-2xs space-y-3">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                Estado Operativo y Completitud ({kpis.completitud_pct}%)
+              </h4>
+              <span className="text-[11px] text-zinc-500">
+                Brecha ahorro: <strong className="font-mono text-zinc-800 tnum">{formatUf(kpis.brecha_ahorro_uf)}</strong>
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {habilitacion.map((h) => (
+                <div key={h.label} className="rounded-md border border-zinc-200/70 bg-zinc-50/70 px-3 py-2">
+                  <div className="text-[11px] text-zinc-500">{h.label}</div>
+                  <div className="font-mono text-base font-semibold text-zinc-900 tnum">
+                    {h.valor} <span className="text-xs font-normal text-zinc-500">({h.pct}%)</span>
                   </div>
-                ))}
-              </div>
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1 pt-1 border-t border-zinc-100">
+              {completitud.slice(0, 4).map((c) => (
+                <div key={c.label} className="flex justify-between text-xs">
+                  <span className="text-zinc-600 truncate pr-2">{c.label}</span>
+                  <span className="font-mono font-semibold text-zinc-900 tnum">{c.valor}</span>
+                </div>
+              ))}
             </div>
           </div>
         </div>

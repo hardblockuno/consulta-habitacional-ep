@@ -183,6 +183,14 @@ def calcular_metricas_sociales(
 
     sexo_counter = Counter()
     tipo_familia_counter = Counter()
+    estado_civil_counter = Counter()
+    nacionalidad_counter = Counter()
+    comuna_counter = Counter()
+    mujeres_count = 0
+    hombres_count = 0
+    sexo_sin_dato = 0
+    familias_con_hijos = 0
+    total_hijos = 0
 
     for s in nomina:
         integ = s.get("integrantes")
@@ -218,12 +226,37 @@ def calcular_metricas_sociales(
             else:
                 edades_dist["60+"] += 1
 
-        sx = (s.get("sexo") or "").strip() or "No informado"
-        sexo_counter[sx] += 1
+        sx_raw = (s.get("sexo") or "").strip()
+        sx_low = sx_raw.lower()
+        if sx_low.startswith("f") or "mujer" in sx_low:
+            mujeres_count += 1
+            sexo_counter["Femenino"] += 1
+        elif sx_low.startswith("m") or "hombre" in sx_low:
+            hombres_count += 1
+            sexo_counter["Masculino"] += 1
+        elif sx_raw:
+            sexo_counter[sx_raw.title()] += 1
+        else:
+            sexo_sin_dato += 1
+            sexo_counter["No informado"] += 1
 
-        gf = (s.get("grupo_familiar") or "").strip()
-        if gf:
-            tipo_familia_counter[gf] += 1
+        ec = (s.get("estado_civil") or "").strip() or "No informado"
+        estado_civil_counter[ec.title()] += 1
+
+        nac = (s.get("nacionalidad") or "").strip() or "Chilena / No inf."
+        nacionalidad_counter[nac.title()] += 1
+
+        com = (s.get("comuna") or "").strip() or "Sin comuna"
+        comuna_counter[com.title()] += 1
+
+        h_cnt = int(s.get("hijos_count") or 0)
+        if h_cnt > 0:
+            familias_con_hijos += 1
+            total_hijos += h_cnt
+
+        tf = (s.get("tipo_familia") or "").strip() or (s.get("grupo_familiar") or "").strip()
+        if tf:
+            tipo_familia_counter[tf] += 1
 
     promedio_integrantes = (
         round(total_personas_nucleos / familias_con_integrantes, 2)
@@ -237,46 +270,39 @@ def calcular_metricas_sociales(
     sin_correo = sum(1 for s in nomina if not (s.get("correo") or "").strip())
     fichas_con_pendientes = sum(1 for s in nomina if len(s.get("datos_pendientes") or []) > 0)
 
-    # Síntesis ejecutiva automática
+    # Síntesis ejecutiva sociodemográfica
     parrafos_analisis = []
     if total == 0:
         parrafos_analisis.append(
-            "No hay familias registradas en la selección actual para generar el análisis social."
+            "No hay familias registradas en la selección actual para generar el análisis sociodemográfico."
         )
     else:
         parrafos_analisis.append(
-            f"El padrón analizado de {titulo_contexto} comprende {total} familias registradas, "
-            f"de las cuales {aptos} ({_pct(aptos, total)}%) se encuentran habilitadas para postulación, "
-            f"{observados} ({_pct(observados, total)}%) presentan observaciones operativas o normativas "
-            f"y {bloqueados} ({_pct(bloqueados, total)}%) registran bloqueos críticos activos."
-        )
-        parrafos_analisis.append(
-            f"En dimensión socioeconómica, {rsh_preferente} familias ({_pct(rsh_preferente, total)}%) "
-            f"se ubican en el tramo preferente RSH ≤ 40%"
-            + (f" (promedio efectivo del grupo: {rsh_promedio}%)." if rsh_promedio is not None else ".")
+            f"El comité {titulo_contexto} agrupa a {total} familias titulares"
             + (
-                f" En {minvu_prevalece} casos prevaleció un porcentaje menor informado por MINVU Conecta."
-                if minvu_prevalece > 0
+                f", alcanzando un universo estimado de {total_personas_nucleos} personas en sus núcleos familiares (promedio de {promedio_integrantes} integrantes por hogar)."
+                if total_personas_nucleos > 0
+                else "."
+            )
+            + (
+                f" Destaca una jefatura de hogar femenina de {mujeres_count} titulares ({_pct(mujeres_count, total)}%), frente a {hombres_count} titulares hombres ({_pct(hombres_count, total)}%)."
+                if (mujeres_count > 0 or hombres_count > 0)
                 else ""
             )
-            + f" Respecto al ahorro habitacional, se acumulan {ahorro_total_uf:,.2f} UF "
-            f"(promedio de {ahorro_promedio_uf:,.2f} UF por ficha con saldo), con {cumplen_ahorro} familias "
-            f"cumpliendo su ahorro mínimo y una brecha total por cubrir de {brecha_ahorro_uf:,.2f} UF."
         )
         parrafos_analisis.append(
-            f"En el perfil de vulnerabilidad e inclusión social, {casos_especiales} familias "
-            f"({_pct(casos_especiales, total)}%) presentan al menos una condición prioritaria: "
-            f"{persona_mayor} adulto(s) mayor(es), {discapacidad} con discapacidad, "
-            f"{neurodivergencia} con neurodivergencia y {etnia_count} con acreditación de calidad indígena. "
-            f"Se identifican además {unipersonal} postulaciones unipersonales ({unipersonal_con_excepcion} "
-            f"respaldadas por causal normativa de excepción)."
-        )
-        if fichas_con_pendientes > 0:
-            parrafos_analisis.append(
-                f"En calidad de registro, {fichas_con_pendientes} fichas ({_pct(fichas_con_pendientes, total)}%) "
-                f"mantienen al menos un dato pendiente de completar ({rut_pendiente} sin RUT definitivo, "
-                f"{sin_cuenta} sin libreta/banco completo, {sin_telefono} sin teléfono de contacto)."
+            (
+                f"En estructura etaria, la edad promedio de las personas titulares es de {edad_promedio} años, con {edades_dist['18 - 29']} jóvenes (18-29 años), {edades_dist['30 - 44']} adultos jóvenes (30-44 años), {edades_dist['45 - 59']} adultos medios (45-59 años) y {edades_dist['60+']} personas mayores de 60 años. "
+                if edad_promedio is not None
+                else ""
             )
+            + f"Respecto a grupos de atención prioritaria e inclusión, se registran {casos_especiales} familias ({_pct(casos_especiales, total)}%) con al menos una condición especial: {persona_mayor} adulto(s) mayor(es), {discapacidad} con discapacidad acreditada, {neurodivergencia} con neurodivergencia y {etnia_count} pertenecientes a pueblos originarios."
+        )
+        parrafos_analisis.append(
+            f"En estratificación socioeconómica, {rsh_preferente} familias ({_pct(rsh_preferente, total)}%) se ubican dentro del 40% de mayor vulnerabilidad según Registro Social de Hogares / MINVU Conecta"
+            + (f" (promedio efectivo: {rsh_promedio}%)." if rsh_promedio is not None else ".")
+            + f" Además, se identifican {unipersonal} hogares unipersonales ({unipersonal_con_excepcion} con causal normativa de excepción) y {aptos} familias ({_pct(aptos, total)}%) plenamente habilitadas para postulación."
+        )
 
     return {
         "contexto": {
@@ -307,6 +333,17 @@ def calcular_metricas_sociales(
             "total_personas_nucleos": total_personas_nucleos,
             "promedio_integrantes": promedio_integrantes,
             "edad_promedio": edad_promedio,
+            "jefatura_femenina": mujeres_count,
+            "jefatura_femenina_pct": _pct(mujeres_count, total),
+            "familias_con_hijos": familias_con_hijos,
+            "familias_con_hijos_pct": _pct(familias_con_hijos, total),
+            "total_hijos": total_hijos,
+            "etnia_count": etnia_count,
+            "etnia_pct": _pct(etnia_count, total),
+            "persona_mayor": persona_mayor,
+            "persona_mayor_pct": _pct(persona_mayor, total),
+            "discapacidad": discapacidad,
+            "discapacidad_pct": _pct(discapacidad, total),
             "fichas_con_pendientes": fichas_con_pendientes,
             "completitud_pct": _pct(total - fichas_con_pendientes, total),
         },
@@ -364,6 +401,23 @@ def calcular_metricas_sociales(
             "sexo": [
                 {"label": k, "valor": v, "pct": _pct(v, total)}
                 for k, v in sexo_counter.most_common(5)
+            ],
+            "genero_donut": [
+                {"label": "Jefatura Femenina", "key": "femenino", "valor": mujeres_count, "pct": _pct(mujeres_count, total), "color": "#059669"},
+                {"label": "Jefatura Masculina", "key": "masculino", "valor": hombres_count, "pct": _pct(hombres_count, total), "color": "#2563eb"},
+                {"label": "No informado", "key": "no_inf", "valor": sexo_sin_dato, "pct": _pct(sexo_sin_dato, total), "color": "#a1a1aa"},
+            ],
+            "estado_civil": [
+                {"label": k, "valor": v, "pct": _pct(v, total)}
+                for k, v in estado_civil_counter.most_common(6)
+            ],
+            "nacionalidad": [
+                {"label": k, "valor": v, "pct": _pct(v, total)}
+                for k, v in nacionalidad_counter.most_common(5)
+            ],
+            "comunas": [
+                {"label": k, "valor": v, "pct": _pct(v, total)}
+                for k, v in comuna_counter.most_common(6)
             ],
             "tipos_familia": [
                 {"label": k, "valor": v, "pct": _pct(v, total)}
@@ -641,53 +695,28 @@ def generar_informe_metricas_docx(
             p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p_img.add_run().add_picture(stream, width=Inches(6.4))
 
-    # 2. Habilitación y Brechas
-    _add_section_heading(doc, "02", "Estado de Habilitación y Brechas Normativas")
+    # 2. Perfil Sociodemográfico: Género y Edades
+    _add_section_heading(doc, "02", "Perfil Sociodemográfico: Jefatura de Hogar y Estructura Etaria")
     _embed_chart_pair(
-        "habilitacion",
-        "Gráfico 1 · Semáforo de Habilitación",
-        "brechas",
-        "Gráfico 2 · Brechas Normativas y Operativas",
+        "genero",
+        "Gráfico 1 · Jefatura de Hogar por Género",
+        "edades",
+        "Gráfico 2 · Distribución Etaria de Titulares",
     )
     _add_styled_table(
         doc,
-        ["Indicador de Habilitación / Brecha", "Familias", "% del Padrón"],
-        [
-            [item["label"], str(item["valor"]), f"{item['pct']}%"]
-            for item in (metricas["habilitacion"] + metricas["brechas"])
-        ],
+        ["Rango Etario de Titulares", "Familias", "% del Padrón"],
+        [[e["label"], str(e["valor"]), f"{e['pct']}%"] for e in metricas["social"]["edades"]],
         [4.5, 1.3, 1.3],
     )
 
-    # 3. Socioeconómico RSH y Ahorro UF
-    _add_section_heading(doc, "03", "Análisis Socioeconómico (RSH) y Ahorro Habitacional (UF)")
+    # 3. Composición Familiar y Grupos Prioritarios
+    _add_section_heading(doc, "03", "Composición Familiar e Inclusión Social")
     _embed_chart_pair(
-        "rsh",
-        "Gráfico 3 · Distribución por Tramo RSH Efectivo",
-        "ahorro",
-        "Gráfico 4 · Cumplimiento de Ahorro Habitacional",
-    )
-    _add_styled_table(
-        doc,
-        ["Tramo RSH Efectivo", "Familias", "% del Padrón"],
-        [[r["label"], str(r["valor"]), f"{r['pct']}%"] for r in metricas["rsh_tramos"]],
-        [4.5, 1.3, 1.3],
-    )
-    doc.add_paragraph().paragraph_format.space_after = Pt(4)
-    _add_styled_table(
-        doc,
-        ["Rango de Ahorro (UF)", "Familias", "% del Padrón"],
-        [[r["label"], str(r["valor"]), f"{r['pct']}%"] for r in metricas["ahorro"]["rangos"]],
-        [4.5, 1.3, 1.3],
-    )
-
-    # 4. Análisis Social: Grupos Prioritarios y Composición Familiar
-    _add_section_heading(doc, "04", "Análisis Social de las Familias y Vulnerabilidad")
-    _embed_chart_pair(
-        "social",
-        "Gráfico 5 · Grupos Prioritarios y Excepciones",
         "demografia",
-        "Gráfico 6 · Composición Familiar (Integrantes)",
+        "Gráfico 3 · Tamaño de Grupo Familiar (Integrantes)",
+        "social",
+        "Gráfico 4 · Grupos Prioritarios y Pueblos Originarios",
     )
     _add_styled_table(
         doc,
@@ -709,12 +738,34 @@ def generar_informe_metricas_docx(
         [4.5, 1.3, 1.3],
     )
 
-    # 5. Completitud de Ficha
-    _add_section_heading(doc, "05", "Calidad de Registro y Datos Pendientes")
+    # 4. Estratificación Socioeconómica (RSH) y Ahorro UF
+    _add_section_heading(doc, "04", "Estratificación Socioeconómica (RSH) y Ahorro Habitacional (UF)")
+    _embed_chart_pair(
+        "rsh",
+        "Gráfico 5 · Distribución por Tramo RSH Efectivo",
+        "ahorro",
+        "Gráfico 6 · Distribución de Ahorro Habitacional (UF)",
+    )
     _add_styled_table(
         doc,
-        ["Campo Pendiente de Completar", "Familias", "% del Padrón"],
-        [[c["label"], str(c["valor"]), f"{c['pct']}%"] for c in metricas["completitud"]],
+        ["Tramo RSH Efectivo", "Familias", "% del Padrón"],
+        [[r["label"], str(r["valor"]), f"{r['pct']}%"] for r in metricas["rsh_tramos"]],
+        [4.5, 1.3, 1.3],
+    )
+
+    # 5. Estado Civil, Territorio y Habilitación
+    _add_section_heading(doc, "05", "Estado Civil, Territorio y Estado de Postulación")
+    _add_styled_table(
+        doc,
+        ["Estado Civil", "Familias", "% del Padrón"],
+        [[ec["label"], str(ec["valor"]), f"{ec['pct']}%"] for ec in metricas["social"]["estado_civil"]],
+        [4.5, 1.3, 1.3],
+    )
+    doc.add_paragraph().paragraph_format.space_after = Pt(4)
+    _add_styled_table(
+        doc,
+        ["Indicador de Habilitación", "Familias", "% del Padrón"],
+        [[item["label"], str(item["valor"]), f"{item['pct']}%"] for item in metricas["habilitacion"]],
         [4.5, 1.3, 1.3],
     )
 
