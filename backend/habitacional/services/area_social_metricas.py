@@ -240,14 +240,41 @@ def calcular_metricas_sociales(
             sexo_sin_dato += 1
             sexo_counter["No informado"] += 1
 
-        ec = (s.get("estado_civil") or "").strip() or "No informado"
-        estado_civil_counter[ec.title()] += 1
+        ec_raw = (s.get("estado_civil") or "").strip().lower()
+        if ec_raw in {"soltero", "soltera", "soltero/a"}:
+            ec_norm = "Soltero/a"
+        elif ec_raw in {"casado", "casada", "casado/a"}:
+            ec_norm = "Casado/a"
+        elif ec_raw in {"divorciado", "divorciada", "divorciado/a"}:
+            ec_norm = "Divorciado/a"
+        elif ec_raw in {"viudo", "viuda", "viudo/a"}:
+            ec_norm = "Viudo/a"
+        elif "conviviente" in ec_raw:
+            ec_norm = "Conviviente Civil"
+        elif ec_raw in {"", "pendiente", "sin dato", "no informado"}:
+            ec_norm = "No informado"
+        else:
+            ec_norm = ec_raw.title()
+        estado_civil_counter[ec_norm] += 1
 
-        nac = (s.get("nacionalidad") or "").strip() or "Chilena / No inf."
-        nacionalidad_counter[nac.title()] += 1
+        nac_raw = (s.get("nacionalidad") or "").strip().lower()
+        if nac_raw in {"chile", "chilena", "chileno"}:
+            nac_norm = "Chile"
+        elif nac_raw in {"venezuela", "venezolana", "venezolano"}:
+            nac_norm = "Venezuela"
+        elif nac_raw in {"haiti", "haití", "haitiana", "haitiano"}:
+            nac_norm = "Haití"
+        elif nac_raw in {"peru", "perú", "peruana", "peruano"}:
+            nac_norm = "Perú"
+        elif nac_raw in {"", "pendiente", "sin dato", "no informado"}:
+            nac_norm = "Sin dato"
+        else:
+            nac_norm = nac_raw.title()
+        nacionalidad_counter[nac_norm] += 1
 
-        com = (s.get("comuna") or "").strip() or "Sin comuna"
-        comuna_counter[com.title()] += 1
+        com_raw = (s.get("comuna") or "").strip()
+        com_norm = "Sin comuna" if com_raw.lower() in {"", "pendiente", "sin dato"} else com_raw.title()
+        comuna_counter[com_norm] += 1
 
         h_cnt = int(s.get("hijos_count") or 0)
         if h_cnt > 0:
@@ -255,8 +282,8 @@ def calcular_metricas_sociales(
             total_hijos += h_cnt
 
         tf = (s.get("tipo_familia") or "").strip() or (s.get("grupo_familiar") or "").strip()
-        if tf:
-            tipo_familia_counter[tf] += 1
+        if tf and tf.lower() not in {"pendiente", "sin dato", "no informado"}:
+            tipo_familia_counter[tf.title()] += 1
 
     promedio_integrantes = (
         round(total_personas_nucleos / familias_con_integrantes, 2)
