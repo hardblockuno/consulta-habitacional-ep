@@ -285,6 +285,21 @@ def calcular_metricas_sociales(
         if tf and tf.lower() not in {"pendiente", "sin dato", "no informado"}:
             tipo_familia_counter[tf.title()] += 1
 
+    genero_con_dato = mujeres_count + hombres_count
+    edad_con_dato = len(edades_lista)
+    edad_sin_dato = edades_dist["Sin edad"]
+    integrantes_con_dato = familias_con_integrantes
+    integrantes_sin_dato = integrantes_dist["Sin dato"]
+    rsh_sin_dato = tramos_rsh["Sin RSH"]
+    rsh_con_dato = total - rsh_sin_dato
+    ahorro_con_dato = total - sin_monto_ahorro
+    ec_sin_dato = estado_civil_counter.get("No informado", 0)
+    ec_con_dato = total - ec_sin_dato
+    nac_sin_dato = nacionalidad_counter.get("Sin dato", 0)
+    nac_con_dato = total - nac_sin_dato
+    com_sin_dato = comuna_counter.get("Sin comuna", 0)
+    com_con_dato = total - com_sin_dato
+
     promedio_integrantes = (
         round(total_personas_nucleos / familias_con_integrantes, 2)
         if familias_con_integrantes > 0
@@ -352,7 +367,7 @@ def calcular_metricas_sociales(
             "cumplen_ahorro": cumplen_ahorro,
             "cumplen_ahorro_pct": _pct(cumplen_ahorro, total),
             "rsh_preferente": rsh_preferente,
-            "rsh_preferente_pct": _pct(rsh_preferente, total),
+            "rsh_preferente_pct": _pct(rsh_preferente, rsh_con_dato),
             "rsh_promedio": rsh_promedio,
             "minvu_prevalece": minvu_prevalece,
             "casos_especiales": casos_especiales,
@@ -361,7 +376,7 @@ def calcular_metricas_sociales(
             "promedio_integrantes": promedio_integrantes,
             "edad_promedio": edad_promedio,
             "jefatura_femenina": mujeres_count,
-            "jefatura_femenina_pct": _pct(mujeres_count, total),
+            "jefatura_femenina_pct": _pct(mujeres_count, genero_con_dato),
             "familias_con_hijos": familias_con_hijos,
             "familias_con_hijos_pct": _pct(familias_con_hijos, total),
             "total_hijos": total_hijos,
@@ -388,16 +403,20 @@ def calcular_metricas_sociales(
             {"label": "Alertas críticas activas", "valor": alertas_criticas, "pct": _pct(alertas_criticas, total)},
         ],
         "rsh_tramos": [
-            {"label": k, "valor": v, "pct": _pct(v, total)} for k, v in tramos_rsh.items()
+            {"label": k, "valor": v, "pct": _pct(v, rsh_con_dato)}
+            for k, v in tramos_rsh.items()
+            if k != "Sin RSH"
         ],
         "ahorro": {
             "estado": [
-                {"label": "Cumple ahorro mínimo", "valor": cumplen_ahorro, "pct": _pct(cumplen_ahorro, total), "color": "#10b981"},
-                {"label": "Bajo mínimo exigido", "valor": bajo_minimo_ahorro, "pct": _pct(bajo_minimo_ahorro, total), "color": "#f59e0b"},
+                {"label": "Cumple ahorro mínimo", "valor": cumplen_ahorro, "pct": _pct(cumplen_ahorro, ahorro_con_dato), "color": "#10b981"},
+                {"label": "Bajo mínimo exigido", "valor": bajo_minimo_ahorro, "pct": _pct(bajo_minimo_ahorro, ahorro_con_dato), "color": "#f59e0b"},
                 {"label": "Sin monto informado", "valor": sin_monto_ahorro, "pct": _pct(sin_monto_ahorro, total), "color": "#94a3b8"},
             ],
             "rangos": [
-                {"label": k, "valor": v, "pct": _pct(v, total)} for k, v in rangos_ahorro.items()
+                {"label": k, "valor": v, "pct": _pct(v, ahorro_con_dato)}
+                for k, v in rangos_ahorro.items()
+                if k != "Sin dato"
             ],
             "bancos": [
                 {"label": k, "valor": v, "pct": _pct(v, total)}
@@ -418,38 +437,53 @@ def calcular_metricas_sociales(
                 for k, v in etnias_detalle.most_common(6)
             ],
             "integrantes": [
-                {"label": k, "valor": v, "pct": _pct(v, total)}
+                {"label": k, "valor": v, "pct": _pct(v, integrantes_con_dato)}
                 for k, v in integrantes_dist.items()
+                if k != "Sin dato"
             ],
             "edades": [
-                {"label": k, "valor": v, "pct": _pct(v, total)}
+                {"label": k, "valor": v, "pct": _pct(v, edad_con_dato)}
                 for k, v in edades_dist.items()
+                if k != "Sin edad"
             ],
             "sexo": [
-                {"label": k, "valor": v, "pct": _pct(v, total)}
+                {"label": k, "valor": v, "pct": _pct(v, genero_con_dato)}
                 for k, v in sexo_counter.most_common(5)
+                if k != "No informado"
             ],
             "genero_donut": [
-                {"label": "Jefatura Femenina", "key": "femenino", "valor": mujeres_count, "pct": _pct(mujeres_count, total), "color": "#059669"},
-                {"label": "Jefatura Masculina", "key": "masculino", "valor": hombres_count, "pct": _pct(hombres_count, total), "color": "#2563eb"},
-                {"label": "No informado", "key": "no_inf", "valor": sexo_sin_dato, "pct": _pct(sexo_sin_dato, total), "color": "#a1a1aa"},
+                {"label": "Jefatura Femenina", "key": "femenino", "valor": mujeres_count, "pct": _pct(mujeres_count, genero_con_dato), "color": "#059669"},
+                {"label": "Jefatura Masculina", "key": "masculino", "valor": hombres_count, "pct": _pct(hombres_count, genero_con_dato), "color": "#2563eb"},
             ],
             "estado_civil": [
-                {"label": k, "valor": v, "pct": _pct(v, total)}
-                for k, v in estado_civil_counter.most_common(6)
-            ],
+                {"label": k, "valor": v, "pct": _pct(v, ec_con_dato)}
+                for k, v in estado_civil_counter.most_common(7)
+                if k != "No informado"
+            ][:6],
             "nacionalidad": [
-                {"label": k, "valor": v, "pct": _pct(v, total)}
-                for k, v in nacionalidad_counter.most_common(5)
-            ],
+                {"label": k, "valor": v, "pct": _pct(v, nac_con_dato)}
+                for k, v in nacionalidad_counter.most_common(6)
+                if k != "Sin dato"
+            ][:5],
             "comunas": [
-                {"label": k, "valor": v, "pct": _pct(v, total)}
-                for k, v in comuna_counter.most_common(6)
-            ],
+                {"label": k, "valor": v, "pct": _pct(v, com_con_dato)}
+                for k, v in comuna_counter.most_common(7)
+                if k != "Sin comuna"
+            ][:6],
             "tipos_familia": [
                 {"label": k, "valor": v, "pct": _pct(v, total)}
                 for k, v in tipo_familia_counter.most_common(6)
             ],
+        },
+        "cobertura": {
+            "genero": {"con_dato": genero_con_dato, "sin_dato": sexo_sin_dato, "pct": _pct(genero_con_dato, total)},
+            "edad": {"con_dato": edad_con_dato, "sin_dato": edad_sin_dato, "pct": _pct(edad_con_dato, total)},
+            "integrantes": {"con_dato": integrantes_con_dato, "sin_dato": integrantes_sin_dato, "pct": _pct(integrantes_con_dato, total)},
+            "estado_civil": {"con_dato": ec_con_dato, "sin_dato": ec_sin_dato, "pct": _pct(ec_con_dato, total)},
+            "nacionalidad": {"con_dato": nac_con_dato, "sin_dato": nac_sin_dato, "pct": _pct(nac_con_dato, total)},
+            "comuna": {"con_dato": com_con_dato, "sin_dato": com_sin_dato, "pct": _pct(com_con_dato, total)},
+            "rsh": {"con_dato": rsh_con_dato, "sin_dato": rsh_sin_dato, "pct": _pct(rsh_con_dato, total)},
+            "ahorro": {"con_dato": ahorro_con_dato, "sin_dato": sin_monto_ahorro, "pct": _pct(ahorro_con_dato, total)},
         },
         "completitud": [
             {"label": "RUT pendiente", "valor": rut_pendiente, "pct": _pct(rut_pendiente, total)},
