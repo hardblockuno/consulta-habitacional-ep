@@ -1045,6 +1045,81 @@ class SeguimientoProyectoMatriz(TimeStampedModel):
         return f"{self.nombre} ({self.get_estado_display()})"
 
 
+class TareaMesaTrabajo(TimeStampedModel):
+    ESTADO_PENDIENTE = "pendiente"
+    ESTADO_EN_PROGRESO = "en_progreso"
+    ESTADO_EN_REVISION = "en_revision"
+    ESTADO_COMPLETADA = "completada"
+    ESTADO_CHOICES = [
+        (ESTADO_PENDIENTE, "Por hacer"),
+        (ESTADO_EN_PROGRESO, "En curso"),
+        (ESTADO_EN_REVISION, "En revisión"),
+        (ESTADO_COMPLETADA, "Completada"),
+    ]
+
+    PRIORIDAD_ALTA = "alta"
+    PRIORIDAD_MEDIA = "media"
+    PRIORIDAD_BAJA = "baja"
+    PRIORIDAD_CHOICES = [
+        (PRIORIDAD_ALTA, "Alta"),
+        (PRIORIDAD_MEDIA, "Media"),
+        (PRIORIDAD_BAJA, "Baja"),
+    ]
+
+    CATEGORIA_TERRENO = "terreno"
+    CATEGORIA_REUNION = "reunion"
+    CATEGORIA_SERVIU = "serviu"
+    CATEGORIA_INFORME = "informe"
+    CATEGORIA_SEGUIMIENTO = "seguimiento"
+    CATEGORIA_GENERAL = "general"
+    CATEGORIA_CHOICES = [
+        (CATEGORIA_TERRENO, "Terreno / Visita"),
+        (CATEGORIA_REUNION, "Reunión / Asamblea"),
+        (CATEGORIA_SERVIU, "Gestión SERVIU / RUKAN"),
+        (CATEGORIA_INFORME, "Informe / Minuta"),
+        (CATEGORIA_SEGUIMIENTO, "Seguimiento Comité"),
+        (CATEGORIA_GENERAL, "General"),
+    ]
+
+    usuario = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="tareas_mesa_trabajo",
+        db_index=True,
+    )
+    titulo = models.CharField(max_length=220)
+    descripcion = models.TextField(blank=True)
+    estado = models.CharField(
+        max_length=20,
+        choices=ESTADO_CHOICES,
+        default=ESTADO_PENDIENTE,
+        db_index=True,
+    )
+    prioridad = models.CharField(
+        max_length=16,
+        choices=PRIORIDAD_CHOICES,
+        default=PRIORIDAD_MEDIA,
+    )
+    categoria = models.CharField(
+        max_length=32,
+        choices=CATEGORIA_CHOICES,
+        default=CATEGORIA_GENERAL,
+    )
+    fecha_programada = models.DateField(null=True, blank=True, db_index=True)
+    hora_inicio = models.TimeField(null=True, blank=True)
+    hora_fin = models.TimeField(null=True, blank=True)
+    etiqueta_proyecto = models.CharField(max_length=120, blank=True)
+    checklist = models.JSONField(default=list, blank=True)
+    orden = models.PositiveIntegerField(default=0)
+    completada_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["orden", "fecha_programada", "-creado_en"]
+
+    def __str__(self):
+        return f"{self.titulo} ({self.usuario.username})"
+
+
 
 
 

@@ -51,6 +51,7 @@ from .views_area_social import (
     PersonaGestionRapidaAPIView,
 )
 from .views_matriz_proyectos import MatrizProyectosViewSet
+from .views_mesa_trabajo import TareaMesaTrabajoViewSet
 
 router = DefaultRouter()
 router.register("comites", ComiteViewSet, basename="comites")
@@ -67,6 +68,7 @@ router.register("admin/proyectos-ejecucion/documentos", DocumentoProyectoEjecuci
 router.register("admin/proyectos-ejecucion/actividades", ActividadCalendarioProyectoViewSet, basename="admin-proyectos-actividades")
 router.register("admin/proyectos-ejecucion/pendientes", PendienteProyectoEjecucionViewSet, basename="admin-proyectos-pendientes")
 router.register("matriz-proyectos", MatrizProyectosViewSet, basename="matriz-proyectos")
+router.register("mesa-trabajo/tareas", TareaMesaTrabajoViewSet, basename="mesa-trabajo-tareas")
 
 urlpatterns = [
     path("", include(router.urls)),

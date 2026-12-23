@@ -21,6 +21,7 @@ const PersonaDetail = lazy(() => import("./pages/PersonaDetail.jsx"));
 const Postventa = lazy(() => import("./pages/Postventa.jsx"));
 const Reportes = lazy(() => import("./pages/Reportes.jsx"));
 const Ecobarrios = lazy(() => import("./pages/Ecobarrios.jsx"));
+const MesaTrabajo = lazy(() => import("./pages/MesaTrabajo.jsx"));
 
 function PageLoadingFallback() {
   return (
@@ -87,6 +88,7 @@ export default function App() {
             </Route>
 
             {/* SEGUIMIENTO COMÚN */}
+            <Route path="/mesa-trabajo" element={<MesaTrabajo />} />
             <Route path="/matriz-proyectos" element={<MatrizProyectos />} />
             <Route path="/alertas" element={<Alertas />} />
           </Route>
