@@ -471,7 +471,7 @@ export default function MesaTrabajo() {
         /* ================================================================
            VISTA 1: TABLERO KANBAN
            ================================================================ */
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 items-start">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 items-stretch">
           {COLUMNAS.map((col) => {
             const colTareas = tareasFiltradas.filter((t) => t.estado === col.id);
             const isOver = dragOverTarget === `col:${col.id}`;
@@ -491,7 +491,7 @@ export default function MesaTrabajo() {
                     setDragTaskId(null);
                   }
                 }}
-                className={`rounded-xl border transition-colors p-3 space-y-2.5 min-h-[420px] ${
+                className={`flex flex-col rounded-xl border transition-colors p-3 space-y-2.5 min-h-[500px] ${
                   isOver
                     ? "border-zinc-900 bg-zinc-100/80"
                     : "border-zinc-200/80 bg-zinc-50/70"
