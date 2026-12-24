@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   Columns3,
+  Download,
   FolderKanban,
   Loader2,
   Plus,
@@ -16,6 +17,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client.js";
+import { exportarKanbanHorizontalPng } from "../utils/exportMesaTrabajoPng.js";
 
 const COLUMNAS = [
   { id: "pendiente", label: "Por hacer", dot: "bg-zinc-400", badge: "bg-zinc-100 text-zinc-700" },
@@ -359,6 +361,27 @@ export default function MesaTrabajo() {
               Calendario
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              const filtros = [];
+              if (filtroPrioridad) filtros.push(`Prioridad: ${filtroPrioridad}`);
+              if (filtroCategoria) filtros.push(`Categoría: ${getCategoriaMeta(filtroCategoria).label}`);
+              if (busqueda.trim()) filtros.push(`Filtro: "${busqueda.trim()}"`);
+              exportarKanbanHorizontalPng({
+                tareas: tareasFiltradas,
+                kpis,
+                hoyIso,
+                filtrosTexto: filtros.join(" · "),
+              });
+            }}
+            title="Exportar tablero Kanban completo en PNG horizontal (3x alta definición)"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900 transition-colors cursor-pointer shadow-2xs"
+          >
+            <Download size={14} />
+            Exportar PNG
+          </button>
 
           <button
             type="button"
