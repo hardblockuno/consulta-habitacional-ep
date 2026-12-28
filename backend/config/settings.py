@@ -30,12 +30,18 @@ if KOYEB_PUBLIC_DOMAIN:
     ALLOWED_HOSTS.append(KOYEB_PUBLIC_DOMAIN)
 if ".koyeb.app" not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(".koyeb.app")
+if ".hf.space" not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(".hf.space")
+SPACE_HOST = os.getenv("SPACE_HOST")
+if SPACE_HOST and SPACE_HOST not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(SPACE_HOST)
 
 CSRF_DEFAULT_ORIGINS = [
     "https://hardblockuno.github.io",
     "https://consulta-habitacional-web.onrender.com",
     "https://*.onrender.com",
     "https://*.koyeb.app",
+    "https://*.hf.space",
 ]
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
@@ -53,6 +59,11 @@ if RENDER_EXTERNAL_HOSTNAME:
 
 if KOYEB_PUBLIC_DOMAIN:
     origin = f"https://{KOYEB_PUBLIC_DOMAIN}"
+    if origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(origin)
+
+if SPACE_HOST:
+    origin = f"https://{SPACE_HOST}"
     if origin not in CSRF_TRUSTED_ORIGINS:
         CSRF_TRUSTED_ORIGINS.append(origin)
 
