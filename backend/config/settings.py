@@ -25,10 +25,17 @@ RENDER_EXTERNAL_HOSTNAME = os.getenv("RENDER_EXTERNAL_HOSTNAME")
 if RENDER_EXTERNAL_HOSTNAME:
     ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
 
+KOYEB_PUBLIC_DOMAIN = os.getenv("KOYEB_PUBLIC_DOMAIN")
+if KOYEB_PUBLIC_DOMAIN:
+    ALLOWED_HOSTS.append(KOYEB_PUBLIC_DOMAIN)
+if ".koyeb.app" not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(".koyeb.app")
+
 CSRF_DEFAULT_ORIGINS = [
     "https://hardblockuno.github.io",
     "https://consulta-habitacional-web.onrender.com",
     "https://*.onrender.com",
+    "https://*.koyeb.app",
 ]
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
@@ -41,6 +48,11 @@ for origin in CSRF_DEFAULT_ORIGINS:
 
 if RENDER_EXTERNAL_HOSTNAME:
     origin = f"https://{RENDER_EXTERNAL_HOSTNAME}"
+    if origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(origin)
+
+if KOYEB_PUBLIC_DOMAIN:
+    origin = f"https://{KOYEB_PUBLIC_DOMAIN}"
     if origin not in CSRF_TRUSTED_ORIGINS:
         CSRF_TRUSTED_ORIGINS.append(origin)
 
