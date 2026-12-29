@@ -32,6 +32,8 @@ if ".koyeb.app" not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(".koyeb.app")
 if ".hf.space" not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(".hf.space")
+if ".trycloudflare.com" not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(".trycloudflare.com")
 SPACE_HOST = os.getenv("SPACE_HOST")
 if SPACE_HOST and SPACE_HOST not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(SPACE_HOST)
@@ -42,6 +44,7 @@ CSRF_DEFAULT_ORIGINS = [
     "https://*.onrender.com",
     "https://*.koyeb.app",
     "https://*.hf.space",
+    "https://*.trycloudflare.com",
 ]
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
